@@ -1,0 +1,233 @@
+import { useState } from "react";
+import { BadgeCheck, FlaskConical, UserPen, Star, ArrowLeftRight, ExternalLink, Trash2 } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import { MISSIONS, REGIONS, STAGES, STATUSES, TYPES, fmtEUR, scoreGrant, type Grant, type Source } from "@/lib/grants";
+import { cn } from "@/lib/utils";
+import type { GrantStore } from "./use-grant-store";
+
+export function SourceBadge({ source, className }: { source: Source; className?: string }) {
+  const map = {
+    demo: { icon: FlaskConical, label: "Fictional demo", cls: "bg-demo-soft text-demo-foreground border-demo/40" },
+    user: { icon: UserPen, label: "User-added · unverified", cls: "bg-muted text-muted-foreground border-border" },
+    verified: { icon: BadgeCheck, label: "Verified by you", cls: "bg-verified-soft text-verified-foreground border-verified/40" },
+  }[source];
+  const I = map.icon;
+  return (
+    <span className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold", map.cls, className)}>
+      <I className="h-3 w-3" /> {map.label}
+    </span>
+  );
+}
+
+export function ScoreRing({ value, size = 64 }: { value: number; size?: number }) {
+  const r = size / 2 - 5;
+  const c = 2 * Math.PI * r;
+  const tone = value >= 75 ? "text-primary" : value >= 55 ? "text-chart-2" : "text-muted-foreground";
+  return (
+    <div className="relative shrink-0" style={{ width: size, height: size }} aria-label={`Fit score ${value} of 100`}>
+      <svg width={size} height={size} className="-rotate-90">
+        <circle cx={size / 2} cy={size / 2} r={r} strokeWidth={5} className="fill-none stroke-muted" />
+        <circle cx={size / 2} cy={size / 2} r={r} strokeWidth={5} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - value / 100)} className={cn("fill-none stroke-current transition-all", tone)} />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
+        <span className="font-display text-lg font-bold">{value}</span>
+        <span className="text-[9px] uppercase tracking-wide text-muted-foreground">fit</span>
+      </div>
+    </div>
+  );
+}
+
+const selectCls = "h-9 rounded-md border border-input bg-card px-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring";
+
+export function StageSelect({ value, onChange }: { value?: string; onChange: (v: string) => void }) {
+  return (
+    <select className={selectCls} value={value ?? ""} onChange={(e) => onChange(e.target.value)} onClick={(e) => e.stopPropagation()} aria-label="Pipeline stage">
+      <option value="">No pipeline stage</option>
+      {STAGES.map((s) => <option key={s}>{s}</option>)}
+    </select>
+  );
+}
+
+export function GrantCard({ g, profile, store, onOpen }: { g: Grant; profile: string; store: GrantStore; onOpen: () => void }) {
+  const s = scoreGrant(g, profile);
+  const isSaved = store.saved.includes(g.id);
+  const isComp = store.compared.includes(g.id);
+  return (
+    <article onClick={onOpen} className={cn("group cursor-pointer rounded-xl border bg-card p-5 shadow-card transition hover:-translate-y-0.5 hover:border-primary/40", g.source === "demo" && "border-dashed")}>
+      <div className="flex items-start gap-4">
+        <div className="min-w-0 flex-1">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <SourceBadge source={g.source} />
+            <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", g.status === "Open" ? "bg-secondary text-secondary-foreground" : "bg-muted text-muted-foreground")}>{g.status}</span>
+          </div>
+          <h3 className="font-display text-base font-semibold leading-snug group-hover:text-primary">{g.name}</h3>
+          <p className="text-sm text-muted-foreground">{g.funder}</p>
+        </div>
+        <ScoreRing value={s.total} />
+      </div>
+      <dl className="mt-4 grid grid-cols-3 gap-2 text-xs">
+        <div><dt className="text-muted-foreground">Amount</dt><dd className="font-semibold">{fmtEUR(g.amount)}</dd></div>
+        <div><dt className="text-muted-foreground">Region</dt><dd className="font-semibold">{g.region}</dd></div>
+        <div><dt className="text-muted-foreground">Type</dt><dd className="font-semibold">{g.type}</dd></div>
+      </dl>
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        {g.missions.map((m) => (
+          <span key={m} className={cn("rounded-md px-2 py-0.5 text-[11px]", s.overlap.includes(m) ? "bg-accent font-semibold text-accent-foreground" : "bg-muted text-muted-foreground")}>{m}</span>
+        ))}
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-2 border-t pt-3" onClick={(e) => e.stopPropagation()}>
+        <Button size="sm" variant={isSaved ? "default" : "outline"} onClick={() => store.toggleSaved(g.id)}>
+          <Star className={cn("h-4 w-4", isSaved && "fill-current")} /> {isSaved ? "Saved" : "Save"}
+        </Button>
+        <Button size="sm" variant={isComp ? "secondary" : "ghost"} onClick={() => store.toggleCompared(g.id)}>
+          <ArrowLeftRight className="h-4 w-4" /> {isComp ? "Comparing" : "Compare"}
+        </Button>
+        <div className="ml-auto"><StageSelect value={store.pipeline[g.id]} onChange={(v) => store.setStage(g.id, v)} /></div>
+      </div>
+    </article>
+  );
+}
+
+export function GrantDetail({ g, profile, store, onClose }: { g: Grant | null; profile: string; store: GrantStore; onClose: () => void }) {
+  const s = g ? scoreGrant(g, profile) : null;
+  return (
+    <Sheet open={!!g} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
+        {g && s && (
+          <>
+            <SheetHeader className="text-left">
+              <SourceBadge source={g.source} className="w-fit" />
+              <SheetTitle className="font-display text-xl">{g.name}</SheetTitle>
+              <SheetDescription>{g.funder}</SheetDescription>
+            </SheetHeader>
+            {g.source === "demo" && (
+              <div className="mx-4 rounded-lg border border-demo/40 bg-demo-soft p-3 text-sm text-demo-foreground">
+                This is a fictional example for demonstration. The funder and grant do not exist — do not apply.
+              </div>
+            )}
+            <div className="space-y-6 px-4 pb-6">
+              <section>
+                <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">Funding information</h4>
+                <dl className="grid grid-cols-2 gap-3 rounded-lg bg-muted p-4 text-sm">
+                  <div><dt className="text-muted-foreground">Amount</dt><dd className="font-display text-lg font-semibold">{fmtEUR(g.amount)}</dd></div>
+                  <div><dt className="text-muted-foreground">Status</dt><dd className="font-semibold">{g.status}</dd></div>
+                  <div><dt className="text-muted-foreground">Funding type</dt><dd className="font-semibold">{g.type}</dd></div>
+                  <div><dt className="text-muted-foreground">Deadline</dt><dd className="font-semibold">{g.deadline || "Unknown"}</dd></div>
+                  <div><dt className="text-muted-foreground">Region</dt><dd className="font-semibold">{g.region}</dd></div>
+                </dl>
+              </section>
+              <section>
+                <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">Eligibility requirements</h4>
+                <p className="rounded-lg border p-3 text-sm">{g.eligibility || "Unknown"}</p>
+                <p className="mt-2 text-xs text-muted-foreground">Geographic and applicant eligibility must be confirmed against the official source.</p>
+              </section>
+              <section>
+                <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">Compatibility score</h4>
+                <div className="flex items-center gap-4">
+                  <ScoreRing value={s.total} size={80} />
+                  <div className="flex-1 space-y-2 text-sm">
+                    {[["Mission overlap", s.mission, 35], ["Geography", s.geography, 25], ["Funding size", s.amount, 15], ["Status", s.status, 10], ["Historical fit (unverified)", 0, 15]].map(([l, v, m]) => (
+                      <div key={l as string}>
+                        <div className="flex justify-between text-xs"><span>{l}</span><span className="text-muted-foreground">{v}/{m}</span></div>
+                        <div className="h-1.5 rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${((v as number) / (m as number)) * 100}%` }} /></div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <p className="mt-3 text-xs text-muted-foreground">Matching missions: {s.overlap.join(", ") || "limited"}. Scores are heuristic estimates, not eligibility decisions.</p>
+              </section>
+              <section className="space-y-3">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Track</h4>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant={store.saved.includes(g.id) ? "default" : "outline"} onClick={() => store.toggleSaved(g.id)}><Star className="h-4 w-4" />{store.saved.includes(g.id) ? "Saved" : "Save"}</Button>
+                  <Button variant="outline" onClick={() => store.toggleCompared(g.id)}><ArrowLeftRight className="h-4 w-4" />{store.compared.includes(g.id) ? "Remove from compare" : "Compare"}</Button>
+                  <StageSelect value={store.pipeline[g.id]} onChange={(v) => store.setStage(g.id, v)} />
+                </div>
+                {g.url && (
+                  <a href={g.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">Official source <ExternalLink className="h-3.5 w-3.5" /></a>
+                )}
+                {g.source !== "demo" && (
+                  <div className="flex flex-wrap gap-2 border-t pt-3">
+                    {g.source === "user" ? (
+                      <Button size="sm" variant="secondary" disabled={!g.url} onClick={() => store.updateGrant(g.id, { source: "verified" })} title={g.url ? "" : "Add an official source URL first"}>
+                        <BadgeCheck className="h-4 w-4" /> I verified this with the official source
+                      </Button>
+                    ) : (
+                      <Button size="sm" variant="ghost" onClick={() => store.updateGrant(g.id, { source: "user" })}>Mark as unverified</Button>
+                    )}
+                    <Button size="sm" variant="ghost" className="text-destructive" onClick={() => { store.removeGrant(g.id); onClose(); }}><Trash2 className="h-4 w-4" /> Delete</Button>
+                  </div>
+                )}
+              </section>
+            </div>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+export function AddGrantDialog({ open, onOpenChange, onAdd }: { open: boolean; onOpenChange: (o: boolean) => void; onAdd: (g: Grant) => void }) {
+  const [missions, setMissions] = useState<string[]>([]);
+  const [err, setErr] = useState("");
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle className="font-display">Add a grant</DialogTitle>
+          <DialogDescription>Added grants are marked unverified until you confirm them against the official source.</DialogDescription>
+        </DialogHeader>
+        <form
+          className="grid gap-3 sm:grid-cols-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!missions.length) return setErr("Choose at least one mission.");
+            const f = new FormData(e.currentTarget);
+            const url = String(f.get("url") || "");
+            onAdd({
+              id: "user" + Date.now(), name: String(f.get("name")), funder: String(f.get("funder")),
+              region: String(f.get("region")), type: String(f.get("type")), amount: Number(f.get("amount")),
+              status: String(f.get("status")), deadline: String(f.get("deadline") || "Unknown"),
+              url: /^https?:\/\//i.test(url) ? url : "", eligibility: String(f.get("eligibility") || "Unverified"),
+              missions, source: "user",
+            });
+            setMissions([]); setErr(""); onOpenChange(false);
+          }}
+        >
+          <Field label="Grant name"><Input name="name" required /></Field>
+          <Field label="Funder"><Input name="funder" required /></Field>
+          <Field label="Region"><select name="region" className={selectCls}>{REGIONS.map((x) => <option key={x}>{x}</option>)}</select></Field>
+          <Field label="Funding type"><select name="type" className={selectCls}>{TYPES.map((x) => <option key={x}>{x}</option>)}</select></Field>
+          <Field label="Amount (€)"><Input name="amount" type="number" min={0} required /></Field>
+          <Field label="Status"><select name="status" className={selectCls}>{STATUSES.map((x) => <option key={x}>{x}</option>)}</select></Field>
+          <Field label="Deadline"><Input name="deadline" type="date" /></Field>
+          <Field label="Official source URL"><Input name="url" type="url" placeholder="https://" /></Field>
+          <div className="sm:col-span-2"><Field label="Eligibility requirements"><Input name="eligibility" /></Field></div>
+          <div className="sm:col-span-2">
+            <Label className="mb-2 block">Missions</Label>
+            <div className="grid grid-cols-2 gap-2">
+              {MISSIONS.map((m) => (
+                <label key={m} className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={missions.includes(m)} onCheckedChange={() => setMissions((p) => (p.includes(m) ? p.filter((x) => x !== m) : [...p, m]))} /> {m}
+                </label>
+              ))}
+            </div>
+            {err && <p className="mt-2 text-sm text-destructive">{err}</p>}
+          </div>
+          <div className="sm:col-span-2 flex justify-end"><Button type="submit">Add opportunity</Button></div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return <div className="grid gap-1.5"><Label>{label}</Label>{children}</div>;
+}
+
+export { selectCls };

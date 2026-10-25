@@ -1,0 +1,274 @@
+import { useMemo, useRef, useState } from "react";
+import { Compass, Star, KanbanSquare, ArrowLeftRight, Search, SlidersHorizontal, Upload, Plus, Menu, Sparkles, ChevronDown, FlaskConical, X } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { MISSIONS, PROFILES, REGIONS, STAGES, STATUSES, TYPES, fmtEUR, grantsFromCSV, scoreGrant, type Grant } from "@/lib/grants";
+import { cn } from "@/lib/utils";
+import { useGrantStore } from "./use-grant-store";
+import { AddGrantDialog, GrantCard, GrantDetail, ScoreRing, SourceBadge, selectCls } from "./parts";
+
+type View = "discover" | "saved" | "pipeline" | "compare";
+const NAV: { id: View; label: string; icon: typeof Compass }[] = [
+  { id: "discover", label: "Discover grants", icon: Compass },
+  { id: "saved", label: "Saved opportunities", icon: Star },
+  { id: "pipeline", label: "Application pipeline", icon: KanbanSquare },
+  { id: "compare", label: "Compare grants", icon: ArrowLeftRight },
+];
+const TITLES: Record<View, [string, string]> = {
+  discover: ["Discover funding opportunities", "Find, prioritize, save, and track promising grants."],
+  saved: ["Saved opportunities", "Grants you starred for a closer look."],
+  pipeline: ["Application pipeline", "Track every grant from interest to award."],
+  compare: ["Compare grants", "Side-by-side view of the grants you selected."],
+};
+const DEFAULT_FILTERS = { profile: "all", regions: [] as string[], missions: [] as string[], type: "All", minimum: 0, status: "All", source: "All" };
+
+export function Dashboard() {
+  const store = useGrantStore();
+  const [view, setView] = useState<View>("discover");
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState("score");
+  const [f, setF] = useState(DEFAULT_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(true);
+  const [navOpen, setNavOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const results = useMemo(() => {
+    const ql = q.toLowerCase();
+    return store.grants
+      .filter((g) =>
+        (view !== "saved" || store.saved.includes(g.id)) &&
+        (view !== "compare" || store.compared.includes(g.id)) &&
+        (view !== "pipeline" || store.pipeline[g.id]) &&
+        (!f.regions.length || f.regions.includes(g.region)) &&
+        (!f.missions.length || g.missions.some((m) => f.missions.includes(m))) &&
+        (f.type === "All" || g.type === f.type) &&
+        (f.status === "All" || g.status === f.status) &&
+        (f.source === "All" || g.source === f.source) &&
+        g.amount >= f.minimum &&
+        [g.name, g.funder, g.region, ...g.missions].join(" ").toLowerCase().includes(ql))
+      .sort((a, b) => sort === "score" ? scoreGrant(b, f.profile).total - scoreGrant(a, f.profile).total : sort === "amount" ? b.amount - a.amount : a.name.localeCompare(b.name));
+  }, [store.grants, store.saved, store.compared, store.pipeline, view, f, q, sort]);
+
+  const activeFilters = f.regions.length + f.missions.length + (f.type !== "All" ? 1 : 0) + (f.status !== "All" ? 1 : 0) + (f.minimum ? 1 : 0) + (f.source !== "All" ? 1 : 0);
+  const detail = store.grants.find((g) => g.id === detailId) ?? null;
+  const counts = { discover: store.grants.length, saved: store.saved.length, pipeline: Object.keys(store.pipeline).length, compare: store.compared.length };
+  const demoCount = store.grants.filter((g) => g.source === "demo").length;
+  const verifiedCount = store.grants.filter((g) => g.source === "verified").length;
+
+  async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const { grants, error } = grantsFromCSV(await file.text());
+    if (error) return toast.error(error);
+    store.addGrants(grants);
+    toast.success(`Imported ${grants.length} opportunities`, { description: "Marked unverified — check each against its official source." });
+  }
+
+  const toggleIn = (key: "regions" | "missions", v: string) =>
+    setF((p) => ({ ...p, [key]: p[key].includes(v) ? p[key].filter((x) => x !== v) : [...p[key], v] }));
+
+  const nav = (
+    <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
+      <div className="px-5 py-6">
+        <div className="flex items-center gap-2 font-display text-lg font-bold text-sidebar-accent-foreground">
+          <span className="grid h-8 w-8 place-items-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground"><Sparkles className="h-4 w-4" /></span>
+          GrantMatch AI
+        </div>
+        <p className="mt-1 text-xs opacity-70">Kiron fundraising workspace</p>
+      </div>
+      <nav className="space-y-1 px-3">
+        {NAV.map((n) => (
+          <button key={n.id} onClick={() => { setView(n.id); setNavOpen(false); }}
+            className={cn("flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition", view === n.id ? "bg-sidebar-primary text-sidebar-primary-foreground" : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground")}>
+            <n.icon className="h-4 w-4" /> <span className="flex-1 text-left">{n.label}</span>
+            <span className="rounded-full bg-sidebar-accent px-2 text-xs text-sidebar-accent-foreground">{counts[n.id]}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="mt-6 px-5">
+        <label className="text-xs font-semibold uppercase tracking-wider opacity-70">Matching profile</label>
+        <select value={f.profile} onChange={(e) => setF({ ...f, profile: e.target.value })} className="mt-2 h-9 w-full rounded-md border border-sidebar-border bg-sidebar-accent px-2 text-sm text-sidebar-accent-foreground">
+          {Object.entries(PROFILES).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}
+        </select>
+        <p className="mt-2 text-xs opacity-60">Scores reflect overlap with: {PROFILES[f.profile].missions.join(", ")}.</p>
+      </div>
+      <div className="mt-auto m-4 rounded-lg border border-sidebar-border p-3 text-xs opacity-80">
+        Data is stored only in this browser. No live databases are searched.
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-screen w-full bg-background">
+      <aside className="sticky top-0 hidden h-screen w-72 shrink-0 lg:block">{nav}</aside>
+      <Sheet open={navOpen} onOpenChange={setNavOpen}>
+        <SheetContent side="left" className="w-72 border-0 p-0"><SheetTitle className="sr-only">Navigation</SheetTitle>{nav}</SheetContent>
+      </Sheet>
+
+      <main className="min-w-0 flex-1">
+        <header className="bg-hero px-4 pb-20 pt-6 text-primary-foreground sm:px-8">
+          <div className="mx-auto max-w-6xl">
+            <div className="flex items-center gap-3">
+              <Button variant="ghost" size="icon" className="text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground lg:hidden" onClick={() => setNavOpen(true)} aria-label="Open menu"><Menu /></Button>
+              <span className="text-xs font-semibold uppercase tracking-[0.2em] opacity-80">Kiron Education · Fundraising</span>
+            </div>
+            <h1 className="mt-4 font-display text-2xl font-bold sm:text-4xl">{TITLES[view][0]}</h1>
+            <p className="mt-1 text-sm opacity-80">{TITLES[view][1]}</p>
+            <div className="relative mt-6">
+              <Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
+              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search funders, grants, missions, regions…" className="h-14 rounded-xl border-0 bg-card pl-12 text-base text-foreground shadow-card" />
+            </div>
+          </div>
+        </header>
+
+        <div className="mx-auto -mt-12 max-w-6xl space-y-6 px-4 pb-12 sm:px-8">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            {[["Total grants", store.grants.length], ["Current results", results.length], ["Saved", store.saved.length], ["In pipeline", counts.pipeline]].map(([l, v]) => (
+              <div key={l} className="rounded-xl border bg-card p-4 shadow-card"><p className="text-xs text-muted-foreground">{l}</p><p className="font-display text-2xl font-bold">{v}</p></div>
+            ))}
+          </div>
+
+          {demoCount > 0 && (
+            <div className="flex items-start gap-3 rounded-xl border border-demo/40 bg-demo-soft p-4 text-sm text-demo-foreground">
+              <FlaskConical className="mt-0.5 h-5 w-5 shrink-0" />
+              <p><b>Demo mode:</b> {demoCount} built-in grants and their funders are fictional and shown with a dashed border. This app does not search live funding databases. {verifiedCount} grant{verifiedCount === 1 ? "" : "s"} marked verified by you. Add or import real grants and verify them against official sources.</p>
+            </div>
+          )}
+
+          <Collapsible open={filtersOpen} onOpenChange={setFiltersOpen} className="rounded-xl border bg-card shadow-card">
+            <div className="flex flex-wrap items-center gap-2 p-3">
+              <CollapsibleTrigger asChild>
+                <Button variant="ghost" size="sm"><SlidersHorizontal className="h-4 w-4" /> Filters {activeFilters > 0 && <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">{activeFilters}</span>}<ChevronDown className={cn("h-4 w-4 transition", filtersOpen && "rotate-180")} /></Button>
+              </CollapsibleTrigger>
+              {activeFilters > 0 && <Button variant="ghost" size="sm" onClick={() => setF({ ...DEFAULT_FILTERS, profile: f.profile })}><X className="h-4 w-4" /> Reset</Button>}
+              <div className="ml-auto flex flex-wrap gap-2">
+                <select value={sort} onChange={(e) => setSort(e.target.value)} className={selectCls} aria-label="Sort">
+                  <option value="score">Best match</option><option value="amount">Largest amount</option><option value="name">Name A–Z</option>
+                </select>
+                <Button variant="outline" size="sm" className="h-9" onClick={() => fileRef.current?.click()}><Upload className="h-4 w-4" /> Import CSV</Button>
+                <input ref={fileRef} type="file" accept=".csv" hidden onChange={onFile} />
+                <Button size="sm" className="h-9" onClick={() => setAddOpen(true)}><Plus className="h-4 w-4" /> Add grant</Button>
+              </div>
+            </div>
+            <CollapsibleContent>
+              <div className="grid gap-5 border-t p-4 md:grid-cols-2 xl:grid-cols-4">
+                <FilterGroup label="Regions">
+                  {REGIONS.map((r) => <Check key={r} label={r} checked={f.regions.includes(r)} onChange={() => toggleIn("regions", r)} />)}
+                </FilterGroup>
+                <FilterGroup label="Missions">
+                  {MISSIONS.map((m) => <Check key={m} label={m} checked={f.missions.includes(m)} onChange={() => toggleIn("missions", m)} />)}
+                </FilterGroup>
+                <div className="space-y-3">
+                  <Sel label="Funding type" value={f.type} onChange={(v) => setF({ ...f, type: v })} options={["All", ...TYPES]} />
+                  <Sel label="Status" value={f.status} onChange={(v) => setF({ ...f, status: v })} options={["All", ...STATUSES]} />
+                </div>
+                <div className="space-y-3">
+                  <div className="grid gap-1"><span className="text-xs font-semibold text-muted-foreground">Minimum amount</span>
+                    <select className={selectCls} value={f.minimum} onChange={(e) => setF({ ...f, minimum: Number(e.target.value) })}>
+                      <option value={0}>Any</option><option value={10000}>€10,000+</option><option value={50000}>€50,000+</option><option value={100000}>€100,000+</option>
+                    </select>
+                  </div>
+                  <div className="grid gap-1"><span className="text-xs font-semibold text-muted-foreground">Data source</span>
+                    <select className={selectCls} value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })}>
+                      <option value="All">All sources</option><option value="verified">Verified by you</option><option value="user">User-added (unverified)</option><option value="demo">Fictional demo</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
+
+          <h2 className="font-display text-lg font-semibold">{results.length} opportunit{results.length === 1 ? "y" : "ies"}</h2>
+
+          {results.length === 0 ? (
+            <div className="rounded-xl border border-dashed p-12 text-center text-muted-foreground">No matching opportunities. Adjust filters or add a grant.</div>
+          ) : view === "pipeline" ? (
+            <Pipeline grants={results} store={store} profile={f.profile} onOpen={setDetailId} />
+          ) : view === "compare" ? (
+            <Compare grants={results} profile={f.profile} onOpen={setDetailId} onRemove={store.toggleCompared} />
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {results.map((g) => <GrantCard key={g.id} g={g} profile={f.profile} store={store} onOpen={() => setDetailId(g.id)} />)}
+            </div>
+          )}
+
+          <p className="text-xs text-muted-foreground">
+            All data is saved locally in this browser. Scores are heuristic estimates, not eligibility decisions. CSV columns: name, funder, region, missions (separated by |), type, amount, status; optional deadline, eligibility, url.
+          </p>
+        </div>
+      </main>
+
+      <GrantDetail g={detail} profile={f.profile} store={store} onClose={() => setDetailId(null)} />
+      <AddGrantDialog open={addOpen} onOpenChange={setAddOpen} onAdd={(g) => { store.addGrants([g]); toast.success("Grant added", { description: "Marked unverified until you confirm it." }); }} />
+    </div>
+  );
+}
+
+function FilterGroup({ label, children }: { label: string; children: React.ReactNode }) {
+  return <div><p className="mb-2 text-xs font-semibold text-muted-foreground">{label}</p><div className="space-y-1.5">{children}</div></div>;
+}
+function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: () => void }) {
+  return <label className="flex cursor-pointer items-center gap-2 text-sm"><Checkbox checked={checked} onCheckedChange={onChange} /> {label}</label>;
+}
+function Sel({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: string[] }) {
+  return <div className="grid gap-1"><span className="text-xs font-semibold text-muted-foreground">{label}</span><select className={selectCls} value={value} onChange={(e) => onChange(e.target.value)}>{options.map((o) => <option key={o}>{o}</option>)}</select></div>;
+}
+
+function Pipeline({ grants, store, profile, onOpen }: { grants: Grant[]; store: ReturnType<typeof useGrantStore>; profile: string; onOpen: (id: string) => void }) {
+  return (
+    <div className="flex gap-4 overflow-x-auto pb-2">
+      {STAGES.map((s) => {
+        const items = grants.filter((g) => store.pipeline[g.id] === s);
+        return (
+          <div key={s} className="w-64 shrink-0 rounded-xl bg-muted p-3">
+            <div className="mb-3 flex justify-between text-sm font-semibold"><span>{s}</span><span className="text-muted-foreground">{items.length}</span></div>
+            <div className="space-y-2">
+              {items.map((g) => (
+                <button key={g.id} onClick={() => onOpen(g.id)} className={cn("w-full rounded-lg border bg-card p-3 text-left shadow-card hover:border-primary/40", g.source === "demo" && "border-dashed")}>
+                  <SourceBadge source={g.source} />
+                  <p className="mt-2 text-sm font-semibold leading-snug">{g.name}</p>
+                  <p className="text-xs text-muted-foreground">{fmtEUR(g.amount)} · fit {scoreGrant(g, profile).total}</p>
+                </button>
+              ))}
+              {!items.length && <p className="py-4 text-center text-xs text-muted-foreground">Empty</p>}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Compare({ grants, profile, onOpen, onRemove }: { grants: Grant[]; profile: string; onOpen: (id: string) => void; onRemove: (id: string) => void }) {
+  const rows: [string, (g: Grant) => React.ReactNode][] = [
+    ["Fit score", (g) => <ScoreRing value={scoreGrant(g, profile).total} size={52} />],
+    ["Data source", (g) => <SourceBadge source={g.source} />],
+    ["Funder", (g) => g.funder], ["Amount", (g) => fmtEUR(g.amount)], ["Region", (g) => g.region],
+    ["Type", (g) => g.type], ["Status", (g) => g.status], ["Deadline", (g) => g.deadline],
+    ["Eligibility", (g) => g.eligibility], ["Missions", (g) => g.missions.join(", ")],
+  ];
+  return (
+    <div className="overflow-x-auto rounded-xl border bg-card shadow-card">
+      <table className="w-full text-sm">
+        <thead><tr className="border-b"><th className="p-3 text-left text-xs text-muted-foreground" />
+          {grants.map((g) => (
+            <th key={g.id} className="min-w-52 p-3 text-left align-top">
+              <button onClick={() => onOpen(g.id)} className="font-display font-semibold hover:text-primary">{g.name}</button>
+              <button onClick={() => onRemove(g.id)} className="block text-xs font-normal text-muted-foreground hover:text-destructive">Remove</button>
+            </th>
+          ))}
+        </tr></thead>
+        <tbody>{rows.map(([l, fn]) => (
+          <tr key={l} className="border-b last:border-0"><td className="p-3 text-xs font-semibold text-muted-foreground">{l}</td>{grants.map((g) => <td key={g.id} className="p-3 align-top">{fn(g)}</td>)}</tr>
+        ))}</tbody>
+      </table>
+    </div>
+  );
+}

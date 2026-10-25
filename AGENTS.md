@@ -8,3 +8,5 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+- GrantMatch logic (scoring, CSV, demo data) lives in src/lib/grants.ts; UI state persists to browser localStorage via use-grant-store — no backend, so the app runs without paid services.
