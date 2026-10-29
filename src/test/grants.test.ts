@@ -3,12 +3,20 @@ import { DEMO_GRANTS, grantsFromCSV, scoreGrant } from "@/lib/grants";
 
 describe("grant scoring", () => {
   it("scores the Migrant Employment Pathways demo at 85 for refugee profile", () => {
-    const g = DEMO_GRANTS.find((x) => x.name === "Migrant Employment Pathways")!;
+    const g = DEMO_GRANTS.find((x) => x.name === "Migrant Employment Pathways");
+    if (!g) throw new Error("Missing demo fixture");
     expect(scoreGrant(g, "refugee").total).toBe(85);
   });
   it("gives non-Europe/Global regions only 5 geography points", () => {
-    const g = DEMO_GRANTS.find((x) => x.region === "North America")!;
+    const g = DEMO_GRANTS.find((x) => x.region === "North America");
+    if (!g) throw new Error("Missing demo fixture");
     expect(scoreGrant(g, "all").geography).toBe(5);
+  });
+  it("preserves mission weight at 35 with three overlapping missions", () => expect(scoreGrant(DEMO_GRANTS[0], "all").mission).toBe(35));
+  it("preserves funding weight of 15 at the EUR 50000 threshold", () => expect(scoreGrant({ ...DEMO_GRANTS[0], amount: 50000 }, "all").amount).toBe(15));
+  it("preserves status weight of 10 when open and 5 when upcoming", () => {
+    expect(scoreGrant({ ...DEMO_GRANTS[0], status: "Open" }, "all").status).toBe(10);
+    expect(scoreGrant({ ...DEMO_GRANTS[0], status: "Upcoming" }, "all").status).toBe(5);
   });
 });
 

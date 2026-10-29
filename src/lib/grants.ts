@@ -20,7 +20,7 @@ export const PROFILES: Record<string, { label: string; missions: string[] }> = {
 };
 
 /** demo = fictional built-in; user = added/imported, unverified; verified = user confirmed against official source */
-export type Source = "demo" | "user" | "verified";
+export type Source = "demo" | "user" | "verified" | "official";
 
 export interface Grant {
   id: string;
@@ -35,6 +35,12 @@ export interface Grant {
   url: string;
   eligibility: string;
   source: Source;
+  currency?: "EUR" | "USD";
+  amountKnown?: boolean;
+  opensOn?: string;
+  openingEstimated?: boolean;
+  fetchedAt?: string;
+  description?: string;
 }
 
 const raw: [string, string, string, string, string, number, string][] = [
@@ -75,7 +81,7 @@ export function scoreGrant(g: Grant, profile: string): ScoreBreakdown {
   const overlap = g.missions.filter((m) => pm.includes(m));
   const mission = Math.round((35 * Math.min(3, overlap.length)) / 3);
   const geography = ["Europe", "Global"].includes(g.region) ? 25 : 5;
-  const amount = g.amount >= 50000 ? 15 : 5;
+  const amount = g.amountKnown === false || g.currency === "USD" ? 0 : g.amount >= 50000 ? 15 : 5;
   const status = g.status === "Open" ? 10 : 5;
   return { total: Math.min(100, mission + geography + amount + status), mission, geography, amount, status, overlap };
 }
@@ -120,6 +126,7 @@ export function grantsFromCSV(text: string): { grants: Grant[]; error?: string }
       missions: v.missions.split("|").map((x) => x.trim()).filter(Boolean),
       type: v.type, amount: Number(v.amount), status: v.status,
       deadline: v.deadline || "Unknown", eligibility: v.eligibility || "Unverified",
+      opensOn: /^\d{4}-\d{2}-\d{2}$/.test(v.opening || "") && Number.isFinite(Date.parse(v.opening)) ? v.opening : undefined,
       url: /^https?:\/\//i.test(v.url || "") ? v.url : "",
       source: "user",
     });
@@ -128,3 +135,5 @@ export function grantsFromCSV(text: string): { grants: Grant[]; error?: string }
 }
 
 export const fmtEUR = (n: number) => "€" + Number(n).toLocaleString("en-US");
+
+export const fundingAmount = (g: Grant) => g.amountKnown === false ? "Not published" : g.currency === "USD" ? "$" + g.amount.toLocaleString("en-US") + " USD" : fmtEUR(g.amount);

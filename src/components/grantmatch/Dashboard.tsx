@@ -1,33 +1,40 @@
 import { useMemo, useRef, useState } from "react";
-import { Compass, Star, KanbanSquare, ArrowLeftRight, Search, SlidersHorizontal, Upload, Plus, Menu, Sparkles, ChevronDown, FlaskConical, X } from "lucide-react";
+import { Compass, Star, KanbanSquare, ArrowLeftRight, Search, SlidersHorizontal, Upload, Plus, Menu, Sparkles, ChevronDown, FlaskConical, X, RefreshCw, Bell, Globe } from "lucide-react";
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { MISSIONS, PROFILES, REGIONS, STAGES, STATUSES, TYPES, fmtEUR, grantsFromCSV, scoreGrant, type Grant } from "@/lib/grants";
+import { MISSIONS, PROFILES, REGIONS, STAGES, STATUSES, TYPES, fundingAmount, grantsFromCSV, scoreGrant, type Grant } from "@/lib/grants";
+import { officialFundingQuery } from "@/lib/live-grants-query";
+import { hasOpened } from "@/lib/live-grants";
 import { cn } from "@/lib/utils";
 import { useGrantStore } from "./use-grant-store";
 import { AddGrantDialog, GrantCard, GrantDetail, ScoreRing, SourceBadge, selectCls } from "./parts";
 
-type View = "discover" | "saved" | "pipeline" | "compare";
+type View = "discover" | "saved" | "pipeline" | "compare" | "reminders";
 const NAV: { id: View; label: string; icon: typeof Compass }[] = [
   { id: "discover", label: "Discover grants", icon: Compass },
   { id: "saved", label: "Saved opportunities", icon: Star },
   { id: "pipeline", label: "Application pipeline", icon: KanbanSquare },
   { id: "compare", label: "Compare grants", icon: ArrowLeftRight },
+  { id: "reminders", label: "Opening reminders", icon: Bell },
 ];
 const TITLES: Record<View, [string, string]> = {
   discover: ["Discover funding opportunities", "Find, prioritize, save, and track promising grants."],
   saved: ["Saved opportunities", "Grants you starred for a closer look."],
   pipeline: ["Application pipeline", "Track every grant from interest to award."],
   compare: ["Compare grants", "Side-by-side view of the grants you selected."],
+  reminders: ["Opening reminders", "Watched opportunities and announced opening dates."],
 };
 const DEFAULT_FILTERS = { profile: "all", regions: [] as string[], missions: [] as string[], type: "All", minimum: 0, status: "All", source: "All" };
 
 export function Dashboard() {
-  const store = useGrantStore();
+  const live = useSuspenseQuery(officialFundingQuery);
+  const store = useGrantStore(live.data.grants);
+  const [showDemo, setShowDemo] = useState(false);
   const [view, setView] = useState<View>("discover");
   const [q, setQ] = useState("");
   const [sort, setSort] = useState("score");
@@ -42,6 +49,8 @@ export function Dashboard() {
     const ql = q.toLowerCase();
     return store.grants
       .filter((g) =>
+        (showDemo || g.source !== "demo") &&
+        (view !== "reminders" || !!store.watches[g.id]) &&
         (view !== "saved" || store.saved.includes(g.id)) &&
         (view !== "compare" || store.compared.includes(g.id)) &&
         (view !== "pipeline" || store.pipeline[g.id]) &&
@@ -50,14 +59,15 @@ export function Dashboard() {
         (f.type === "All" || g.type === f.type) &&
         (f.status === "All" || g.status === f.status) &&
         (f.source === "All" || g.source === f.source) &&
-        g.amount >= f.minimum &&
+        (!f.minimum || (g.currency !== "USD" && g.amountKnown !== false && g.amount >= f.minimum)) &&
         [g.name, g.funder, g.region, ...g.missions].join(" ").toLowerCase().includes(ql))
       .sort((a, b) => sort === "score" ? scoreGrant(b, f.profile).total - scoreGrant(a, f.profile).total : sort === "amount" ? b.amount - a.amount : a.name.localeCompare(b.name));
-  }, [store.grants, store.saved, store.compared, store.pipeline, view, f, q, sort]);
+  }, [store.grants, store.saved, store.compared, store.pipeline, store.watches, view, f, q, sort, showDemo]);
 
   const activeFilters = f.regions.length + f.missions.length + (f.type !== "All" ? 1 : 0) + (f.status !== "All" ? 1 : 0) + (f.minimum ? 1 : 0) + (f.source !== "All" ? 1 : 0);
   const detail = store.grants.find((g) => g.id === detailId) ?? null;
-  const counts = { discover: store.grants.length, saved: store.saved.length, pipeline: Object.keys(store.pipeline).length, compare: store.compared.length };
+  const counts = { discover: store.grants.filter((g) => showDemo || g.source !== "demo").length, saved: store.saved.length, pipeline: Object.keys(store.pipeline).length, compare: store.compared.length, reminders: Object.keys(store.watches).length };
+  const opened = store.grants.filter((g) => store.watches[g.id] && hasOpened(g, store.watches[g.id]));
   const demoCount = store.grants.filter((g) => g.source === "demo").length;
   const verifiedCount = store.grants.filter((g) => g.source === "verified").length;
 
@@ -100,7 +110,7 @@ export function Dashboard() {
         <p className="mt-2 text-xs opacity-60">Scores reflect overlap with: {PROFILES[f.profile].missions.join(", ")}.</p>
       </div>
       <div className="mt-auto m-4 rounded-lg border border-sidebar-border p-3 text-xs opacity-80">
-        Data is stored only in this browser. No live databases are searched.
+        Official funding: Grants.gov. Your saves and opening watches stay in this browser.
       </div>
     </div>
   );
@@ -130,15 +140,26 @@ export function Dashboard() {
 
         <div className="mx-auto -mt-12 max-w-6xl space-y-6 px-4 pb-12 sm:px-8">
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            {[["Total grants", store.grants.length], ["Current results", results.length], ["Saved", store.saved.length], ["In pipeline", counts.pipeline]].map(([l, v]) => (
+            {[["Total grants", counts.discover], ["Current results", results.length], ["Saved", store.saved.length], ["In pipeline", counts.pipeline]].map(([l, v]) => (
               <div key={l} className="rounded-xl border bg-card p-4 shadow-card"><p className="text-xs text-muted-foreground">{l}</p><p className="font-display text-2xl font-bold">{v}</p></div>
             ))}
           </div>
 
-          {demoCount > 0 && (
+          <section className="space-y-3 border-b pb-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div><h2 className="flex items-center gap-2 text-sm font-semibold"><Globe className="h-4 w-4 text-verified" />Official funding · Grants.gov</h2><p className="mt-1 text-xs text-muted-foreground">Last checked: {live.data.refreshedAt ? new Date(live.data.refreshedAt).toLocaleString() : "Not yet fetched"} · Daily source refresh · Dashboard checks every 15 minutes while open</p></div>
+              <Button variant="outline" size="sm" disabled={live.isFetching} onClick={() => live.refetch()}><RefreshCw className={cn("h-4 w-4", live.isFetching && "animate-spin")} />{live.isFetching ? "Checking…" : "Check for updates"}</Button>
+            </div>
+            <p className="text-xs text-muted-foreground">Limited U.S. federal sample for refugee, education and workforce topics, including forecasts; not worldwide coverage. European funding is not automatically connected. Applicant eligibility must be checked. USD amounts are not converted to EUR.</p>
+            {live.data.error && <p role="alert" className="text-sm text-destructive">{live.data.error}</p>}
+            {opened.length > 0 && <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-verified/40 bg-verified-soft p-3 text-verified-foreground"><Bell className="h-4 w-4" /><span className="text-sm font-semibold">{opened.length} watched opportunit{opened.length === 1 ? "y is" : "ies are"} now open</span><Button size="sm" variant="outline" onClick={() => { setView("reminders"); setQ(""); setF({ ...DEFAULT_FILTERS, profile: f.profile }); }}>View reminders</Button></div>}
+            {demoCount > 0 && <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={showDemo} onCheckedChange={(v) => setShowDemo(v === true)} />Include fictional demos ({demoCount})</label>}
+          </section>
+
+          {showDemo && demoCount > 0 && (
             <div className="flex items-start gap-3 rounded-xl border border-demo/40 bg-demo-soft p-4 text-sm text-demo-foreground">
               <FlaskConical className="mt-0.5 h-5 w-5 shrink-0" />
-              <p><b>Demo mode:</b> {demoCount} built-in grants and their funders are fictional and shown with a dashed border. This app does not search live funding databases. {verifiedCount} grant{verifiedCount === 1 ? "" : "s"} marked verified by you. Add or import real grants and verify them against official sources.</p>
+              <p><b>Fictional demos included:</b> {demoCount} built-in grants and their funders are fictional and shown with a dashed border. {verifiedCount} grant{verifiedCount === 1 ? "" : "s"} marked verified by you. Official-source grants are labeled separately.</p>
             </div>
           )}
 
@@ -177,7 +198,7 @@ export function Dashboard() {
                   </div>
                   <div className="grid gap-1"><span className="text-xs font-semibold text-muted-foreground">Data source</span>
                     <select className={selectCls} value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })}>
-                      <option value="All">All sources</option><option value="verified">Verified by you</option><option value="user">User-added (unverified)</option><option value="demo">Fictional demo</option>
+                      <option value="All">All sources</option><option value="official">Official · Grants.gov</option><option value="verified">Verified by you</option><option value="user">User-added (unverified)</option><option value="demo">Fictional demo</option>
                     </select>
                   </div>
                 </div>
@@ -186,6 +207,7 @@ export function Dashboard() {
           </Collapsible>
 
           <h2 className="font-display text-lg font-semibold">{results.length} opportunit{results.length === 1 ? "y" : "ies"}</h2>
+          {view === "reminders" && <p className="text-sm text-muted-foreground">Dashboard alerts appear when a watched opportunity is confirmed Open on refresh. Calendar files include a reminder one day before the published or estimated opening; import them into your calendar. Forecast dates can change, and downloaded events do not update automatically.</p>}
 
           {results.length === 0 ? (
             <div className="rounded-xl border border-dashed p-12 text-center text-muted-foreground">No matching opportunities. Adjust filters or add a grant.</div>
@@ -200,7 +222,7 @@ export function Dashboard() {
           )}
 
           <p className="text-xs text-muted-foreground">
-            All data is saved locally in this browser. Scores are heuristic estimates, not eligibility decisions. CSV columns: name, funder, region, missions (separated by |), type, amount, status; optional deadline, eligibility, url.
+            Saves and watches are local to this browser; official funding is refreshed daily. Scores are heuristic estimates, not eligibility decisions. CSV columns: name, funder, region, missions (separated by |), type, amount (EUR), status; optional deadline, opening, eligibility, url.
           </p>
         </div>
       </main>
@@ -234,7 +256,7 @@ function Pipeline({ grants, store, profile, onOpen }: { grants: Grant[]; store: 
                 <button key={g.id} onClick={() => onOpen(g.id)} className={cn("w-full rounded-lg border bg-card p-3 text-left shadow-card hover:border-primary/40", g.source === "demo" && "border-dashed")}>
                   <SourceBadge source={g.source} />
                   <p className="mt-2 text-sm font-semibold leading-snug">{g.name}</p>
-                  <p className="text-xs text-muted-foreground">{fmtEUR(g.amount)} · fit {scoreGrant(g, profile).total}</p>
+                  <p className="text-xs text-muted-foreground">{fundingAmount(g)} · fit {scoreGrant(g, profile).total}</p>
                 </button>
               ))}
               {!items.length && <p className="py-4 text-center text-xs text-muted-foreground">Empty</p>}
@@ -250,8 +272,9 @@ function Compare({ grants, profile, onOpen, onRemove }: { grants: Grant[]; profi
   const rows: [string, (g: Grant) => React.ReactNode][] = [
     ["Fit score", (g) => <ScoreRing value={scoreGrant(g, profile).total} size={52} />],
     ["Data source", (g) => <SourceBadge source={g.source} />],
-    ["Funder", (g) => g.funder], ["Amount", (g) => fmtEUR(g.amount)], ["Region", (g) => g.region],
+    ["Funder", (g) => g.funder], ["Amount", (g) => fundingAmount(g)], ["Region", (g) => g.region],
     ["Type", (g) => g.type], ["Status", (g) => g.status], ["Deadline", (g) => g.deadline],
+    ["Opening", (g) => g.opensOn || "Not announced"],
     ["Eligibility", (g) => g.eligibility], ["Missions", (g) => g.missions.join(", ")],
   ];
   return (

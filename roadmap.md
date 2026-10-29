@@ -1,0 +1,4 @@
+- [ ] Connect official open and forecast funding data with honest coverage and refresh timestamps.
+- [ ] Add watched-opening dashboard alerts and calendar exports.
+- [ ] Preserve and explain fit weights; test data mapping and reminders.
+- [ ] Verify live discovery and reminder flow on desktop and mobile.
