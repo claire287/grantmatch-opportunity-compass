@@ -126,6 +126,7 @@ export function grantsFromCSV(text: string): { grants: Grant[]; error?: string }
       missions: v.missions.split("|").map((x) => x.trim()).filter(Boolean),
       type: v.type, amount: Number(v.amount), status: v.status,
       deadline: v.deadline || "Unknown", eligibility: v.eligibility || "Unverified",
+      opensOn: /^\d{4}-\d{2}-\d{2}$/.test(v.opening || "") && Number.isFinite(Date.parse(v.opening)) ? v.opening : undefined,
       url: /^https?:\/\//i.test(v.url || "") ? v.url : "",
       source: "user",
     });

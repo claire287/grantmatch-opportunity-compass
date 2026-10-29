@@ -9,4 +9,7 @@
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
 
-- GrantMatch logic (scoring, CSV, demo data) lives in src/lib/grants.ts; UI state persists to browser localStorage via use-grant-store — no backend, so the app runs without paid services.
+- GrantMatch scoring and CSV logic stays in src/lib/grants.ts; existing saves, pipeline and watches remain browser-local to preserve prototype compatibility.
+- Official funding uses a public read-only Cloud cache and fixed-source server helpers with a database lease; this avoids paid research APIs and duplicate refresh requests.
+- Live records retain native currency and unknown values; never treat notice posting dates as forecast opening dates or convert currency without a supplied rate.
+- Official source refresh is daily with on-open stale-cache reconciliation; dashboard checks read the cache and calendar exports are static, so alerts never imply background browser delivery.
