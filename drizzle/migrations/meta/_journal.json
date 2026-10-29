@@ -1,5 +1,13 @@
 {
   "version": "7",
   "dialect": "postgresql",
-  "entries": []
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1793282921781,
+      "tag": "0000_official_funding_cache",
+      "breakpoints": true
+    }
+  ]
 }

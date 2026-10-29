@@ -14,13 +14,36 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      funding_cache: {
+        Row: {
+          grants: Json
+          last_error: string | null
+          lease_until: string | null
+          refreshed_at: string | null
+          source: string
+        }
+        Insert: {
+          grants?: Json
+          last_error?: string | null
+          lease_until?: string | null
+          refreshed_at?: string | null
+          source: string
+        }
+        Update: {
+          grants?: Json
+          last_error?: string | null
+          lease_until?: string | null
+          refreshed_at?: string | null
+          source?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      acquire_funding_refresh: { Args: never; Returns: boolean }
     }
     Enums: {
       [_ in never]: never
