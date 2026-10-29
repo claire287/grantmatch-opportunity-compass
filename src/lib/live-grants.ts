@@ -1,0 +1,65 @@
+import type { Grant } from "./grants";
+
+export const REFRESH_MS = 24 * 60 * 60 * 1000;
+export interface FundingSnapshot { grants: Grant[]; refreshedAt: string | null; error: string | null }
+export interface OfficialHit { id: string; title: string; agency: string; oppStatus: string; openDate?: string; closeDate?: string }
+type OfficialDetail = { synopsis?: Record<string, unknown>; forecast?: Record<string, unknown> };
+
+export function plainText(value: unknown): string {
+  return String(value ?? "").replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&nbsp;/g, " ").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
+}
+
+export function officialDate(value: unknown): string | undefined {
+  const s = String(value ?? "");
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  const us = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(s);
+  const date = iso ? `${iso[1]}-${iso[2]}-${iso[3]}` : us ? `${us[3]}-${us[1]}-${us[2]}` : "";
+  if (!date || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) return undefined;
+  return date;
+}
+
+export function mapOfficialGrant(hit: OfficialHit, detail: OfficialDetail, fetchedAt: string): Grant {
+  const forecast = hit.oppStatus === "forecasted";
+  const info = (forecast ? detail.forecast : detail.synopsis) ?? {};
+  // Search openDate is the notice posting date for forecasts, NOT the expected opening.
+  const opensOn = forecast ? officialDate(info.estSynopsisPostingDateStr) : officialDate(info.postingDateStr) ?? officialDate(hit.openDate);
+  const deadline = (forecast ? officialDate(info.estApplicationResponseDateStr) : officialDate(info.responseDateStr) ?? officialDate(hit.closeDate)) ?? "Not announced";
+  const description = plainText(info.synopsisDesc ?? info.forecastDesc);
+  const text = `${hit.title} ${description}`.toLowerCase();
+  const tags: [string, RegExp][] = [
+    ["Refugee Support", /refugee|displaced|asylum/], ["Education", /educat|learning|school|college/],
+    ["Digital Literacy", /digital skills|digital literacy|computer literacy/],
+    ["Workforce Development", /workforce|employment|job training|vocational/],
+    ["Women’s Empowerment", /women|girls/], ["AI & Technology", /artificial intelligence|technology|\bai\b/],
+    ["Economic Inclusion", /economic inclusion|economic empowerment/],
+  ];
+  const rawAmount = info.awardCeiling;
+  const amountKnown = rawAmount !== undefined && rawAmount !== null && rawAmount !== "" && Number.isFinite(Number(rawAmount));
+  const today = fetchedAt.slice(0, 10);
+  const status = forecast ? "Upcoming" : deadline !== "Not announced" && deadline < today ? "Closed" : opensOn && opensOn > today ? "Upcoming" : "Open";
+  return {
+    id: `gov-${hit.id}`, name: plainText(hit.title), funder: plainText(hit.agency), region: "North America",
+    missions: tags.filter(([, re]) => re.test(text)).map(([tag]) => tag), type: "Government",
+    amount: amountKnown ? Number(rawAmount) : 0, amountKnown, currency: "USD", status, deadline,
+    url: `https://www.grants.gov/search-results-detail/${encodeURIComponent(hit.id)}`,
+    eligibility: plainText(info.applicantEligibilityDesc) || "See official notice for applicant and geographic eligibility.",
+    source: "official", opensOn, openingEstimated: forecast, fetchedAt, description,
+  };
+}
+
+export interface OpeningWatch { status: string; startedAt: string }
+export function hasOpened(g: Grant, watch: OpeningWatch): boolean {
+  return watch.status === "Upcoming" && g.source !== "demo" && g.status === "Open";
+}
+
+export function openingCalendar(g: Grant): string | null {
+  if (g.source === "demo" || g.status !== "Upcoming" || !g.opensOn || !officialDate(g.opensOn)) return null;
+  const escape = (s: string) => s.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/;/g, "\\;").replace(/,/g, "\\,");
+  const day = g.opensOn.replace(/-/g, "");
+  const end = new Date(`${g.opensOn}T00:00:00Z`); end.setUTCDate(end.getUTCDate() + 1);
+  const summary = `${g.openingEstimated ? "Expected opening" : "Grant opens"}: ${g.name}`;
+  const description = `${g.funder}\n${g.openingEstimated ? "Estimated date; confirm on the official source. Calendar files do not update automatically." : "Confirm opening and eligibility on the official source."}\n${g.url}`;
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//GrantMatch//Opening Reminders//EN", "BEGIN:VEVENT", `UID:${escape(g.id)}-opening@grantmatch`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "")}`, `DTSTART;VALUE=DATE:${day}`, `DTEND;VALUE=DATE:${end.toISOString().slice(0, 10).replace(/-/g, "")}`, `SUMMARY:${escape(summary)}`, `DESCRIPTION:${escape(description)}`, `URL:${g.url}`, "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-P1D", `DESCRIPTION:${escape(summary)}`, "END:VALARM", "END:VEVENT", "END:VCALENDAR"];
+  // RFC 5545: fold long content lines at 75 UTF-8 octets.
+  return lines.map((line) => { let out = "", bytes = 0; for (const char of line) { const size = new TextEncoder().encode(char).length; if (bytes + size > 75) { out += "\r\n "; bytes = 1; } out += char; bytes += size; } return out; }).join("\r\n") + "\r\n";
+}
