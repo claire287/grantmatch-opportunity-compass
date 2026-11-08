@@ -9,9 +9,11 @@ A grant discovery and tracking workspace for Kiron's fundraising team. People ca
 | [EU Funding & Tenders Portal](https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/home) | All open and forthcoming EU calls: Erasmus+, Horizon Europe, AMIF (asylum & migration), ESF+, CERV, Digital Europe, Global Europe (NDICI) and more. Organisations in Germany and other EU Member States are eligible for most of these. | Every 4 hours |
 | [Grants.gov](https://www.grants.gov) | Every posted and forecasted U.S. federal grant and cooperative agreement. Mostly limited to U.S. applicants. | Every 4 hours |
 
-| AI web search (optional) | German, European, international and corporate foundations, Erasmus+ national agencies, national AMIF/ESF+ calls — funders without a public database. Labelled "Found by AI search · verify". | Once a day |
+| [Förderinfo Bund](https://www.foerderinfo.bund.de) | Official feed of new German federal funding announcements (Förderbekanntmachungen), with their application windows. In German. | Every 4 hours |
+| [fundsforNGOs](https://www2.fundsforngos.org) | Free listing of open calls for NGOs from foundations, UN agencies, embassies and governments worldwide (refugees, education, women, youth, IT, employment, Europe feeds). An aggregator, so results are labelled "via fundsforNGOs · verify". | Every 4 hours |
+| AI web search (optional, off by default) | German, European, international and corporate foundations, Erasmus+ national agencies, national AMIF/ESF+ calls — funders without a public database. Labelled "Found by AI search · verify". | Once a day |
 
-The two official sources are free public APIs. The AI web search uses the Claude API (paid, roughly $8–12/month at once a day; see below) and only runs when an `ANTHROPIC_API_KEY` secret is set. Every AI result must link to a page on a website the search actually returned, and closed calls are dropped. Fictional demo grants are clearly labelled and hidden by default.
+The first four sources are free. The AI web search uses the Claude API (paid, roughly $8–12/month at once a day; see below) and only runs when an `ANTHROPIC_API_KEY` secret is set. Every AI result must link to a page on a website the search actually returned, and closed calls are dropped. Fictional demo grants are clearly labelled and hidden by default.
 
 How it works:
 

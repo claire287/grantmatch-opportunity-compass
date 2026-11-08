@@ -22,13 +22,13 @@ export function officialDate(value: unknown): string | undefined {
 // "deployment" (employ), "machine learning" (learning), "data migration", Horizon Europe's standard
 // "gender dimension" paragraph, and generic "technology"/"universities" wording in research calls.
 const MISSION_PATTERNS: [string, RegExp][] = [
-  ["Refugee Support", /\brefugees?\b|\bdisplaced\b|\basylum\b|(?<!data |cloud |database |workload )\bmigra(nt|nts|tion)\b|third[- ]country nationals?|\bnewcomers?\b|\bresettle/],
-  ["Education", /\beducation(al)?\b|\bschools?\b|\bteach(er|ers|ing)\b|\bstudents?\b|\blearners?\b|\bcurricul|\bscholarships?\b|\badult learning\b|\blifelong learning\b/],
-  ["Digital Literacy", /digital skills?|digital literacy|computer literacy|digital inclusion|\be-?skills\b|digital competenc|media literacy|coding skills/],
-  ["Workforce Development", /\bworkforce\b|\bemploy(ment|ability)\b|\bunemploy|\bjob(s| training| seekers?)\b|\bvocational\b|\bapprentice|\bupskill|\breskill|labou?r market|\bcareers?\b/],
-  ["Women’s Empowerment", /\bwomen\b|\bgirls?\b|gender equality|gender-based|gender gap|\bfemale (entrepreneurs|founders|students|workers)/],
-  ["AI & Technology", /artificial intelligence|\bai\b|machine learning|\bedtech\b|educational technolog/],
-  ["Economic Inclusion", /economic inclusion|social inclusion|economic empowerment|financial inclusion|\bpoverty\b|\blivelihoods?\b|social entrepreneur|\bmarginali[sz]ed\b/],
+  ["Refugee Support", /\brefugees?\b|\bdisplaced\b|\basylum\b|(?<!data |cloud |database |workload )\bmigra(nt|nts|tion)\b|third[- ]country nationals?|\bnewcomers?\b|\bresettle|geflüchtet|flüchtling|asylbewerb|asylsuchend|zugewandert|zuwanderung/],
+  ["Education", /\beducation(al)?\b|\bschools?\b|\bteach(er|ers|ing)\b|\bstudents?\b|\blearners?\b|\bcurricul|\bscholarships?\b|\badult learning\b|\blifelong learning\b|(?<!ab)bildung|hochschul|lehrkräfte|lernende|studierende|\bschul(e|en)\b/],
+  ["Digital Literacy", /digital skills?|digital literacy|computer literacy|digital inclusion|\be-?skills\b|digital competenc|media literacy|coding skills|digitale[nrms]? (kompetenz|bildung|teilhabe)|medienkompetenz/],
+  ["Workforce Development", /\bworkforce\b|\bemploy(ment|ability)\b|\bunemploy|\bjob(s| training| seekers?)\b|\bvocational\b|\bapprentice|\bupskill|\breskill|labou?r market|weiterbildung|beschäftigung|arbeitsmarkt|fachkräfte|qualifizierung/],
+  ["Women’s Empowerment", /\bwomen\b|\bgirls?\b|gender equality|gender-based|gender gap|\bfemale (entrepreneurs|founders|students|workers)|\bfrauen|mädchen|gleichstellung/],
+  ["AI & Technology", /artificial intelligence|\bai\b|machine learning|\bedtech\b|educational technolog|künstliche intelligenz|\bki\b/],
+  ["Economic Inclusion", /economic inclusion|social inclusion|economic empowerment|financial inclusion|\bpoverty\b|\blivelihoods?\b|social entrepreneur|\bmarginali[sz]ed\b|soziale teilhabe|\barmut|benachteiligt/],
 ];
 
 // Long official texts end in generic boilerplate (budgets, standard conditions), so only the
@@ -42,7 +42,7 @@ const CONTEXT_EXCLUSIONS: [RegExp, string[]][] = [
   [/\b(msca|marie sk|doctoral|postdoctoral|fellowships?|erc|research careers?|researchers?)\b/, ["Education", "Workforce Development"]],
   // U.S. medical/scientific research training (NIH "R25"/"K07" awards, graduate STEM research programmes).
   [/\b(research education|research service award|career award|clinical|biomedical|graduate education|postbaccalaureate|[krt]\d\d)\b/, ["Education", "Workforce Development"]],
-  [/\b(borders?|policing|police|law enforcement|crime|criminal|smuggling|security)\b/, ["Refugee Support"]],
+  [/\b(borders?|policing|police|law enforcement|crime|criminal|smuggling|security|grenz\w*|polizei|sicherheit)\b/, ["Refugee Support"]],
 ];
 
 const clean = (text: string) => text.toLowerCase()

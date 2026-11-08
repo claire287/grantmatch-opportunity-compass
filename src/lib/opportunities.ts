@@ -2,9 +2,13 @@
 import type { Grant } from "./grants";
 import { officialDate } from "./live-grants";
 
-export type SourceId = "grants.gov" | "eu-portal" | "ai-search";
-export const SOURCE_IDS: SourceId[] = ["eu-portal", "grants.gov", "ai-search"];
-export const SOURCE_LABELS: Record<SourceId, string> = { "grants.gov": "Grants.gov", "eu-portal": "EU Funding & Tenders Portal", "ai-search": "AI web search" };
+export type SourceId = "grants.gov" | "eu-portal" | "de-bund" | "fundsforngos" | "ai-search";
+export const SOURCE_IDS: SourceId[] = ["eu-portal", "de-bund", "fundsforngos", "grants.gov", "ai-search"];
+export const SOURCE_LABELS: Record<SourceId, string> = {
+  "grants.gov": "Grants.gov", "eu-portal": "EU Funding & Tenders Portal", "de-bund": "Förderinfo Bund (German federal)",
+  fundsforngos: "fundsforNGOs", "ai-search": "AI web search",
+};
+const PREFIXES: [string, SourceId][] = [["gov-", "grants.gov"], ["eu-", "eu-portal"], ["de-", "de-bund"], ["fn-", "fundsforngos"], ["ai-", "ai-search"]];
 
 export interface OpportunityRow {
   id: string;
@@ -53,5 +57,4 @@ export function fromRow(r: Partial<OpportunityRow> & Pick<OpportunityRow, "id" |
 }
 
 /** The official source a grant came from, based on its id prefix. */
-export const sourceOf = (g: Pick<Grant, "id">): SourceId | null =>
-  g.id.startsWith("gov-") ? "grants.gov" : g.id.startsWith("eu-") ? "eu-portal" : g.id.startsWith("ai-") ? "ai-search" : null;
+export const sourceOf = (g: Pick<Grant, "id">): SourceId | null => PREFIXES.find(([p]) => g.id.startsWith(p))?.[1] ?? null;

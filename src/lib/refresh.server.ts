@@ -5,6 +5,8 @@ import type { Database } from "@/integrations/supabase/types";
 import type { Grant } from "./grants";
 import { fetchEuGrants } from "./sources/eu-portal";
 import { fetchAiGrants } from "./sources/ai-search";
+import { fetchGermanFederal } from "./sources/german-federal";
+import { fetchFundsForNgos } from "./sources/fundsforngos";
 import { fetchGrantsGovDetail, grantsGovChangeKey, grantsGovListing, searchAllGrantsGov } from "./sources/grants-gov";
 import { inferMissions } from "./live-grants";
 import { fromRow, toRow, type OpportunityRow, type SourceId } from "./opportunities";
@@ -118,26 +120,40 @@ async function refreshAi(admin: Admin, seenAt: string, options: RefreshOptions, 
   return { count: count ?? grants.length };
 }
 
+/** Feed-style sources only list their newest items, so a listing dropping out of the feed does not mean it closed. */
+const ACCUMULATING: SourceId[] = ["ai-search", "fundsforngos", "de-bund"];
+const STATUS_LABELS: Partial<Record<SourceId, string>> = {
+  "de-bund": "Förderinfo Bund (German federal calls)",
+  fundsforngos: "fundsforNGOs (foundations & agencies worldwide)",
+  "ai-search": "AI web search (foundations & national calls)",
+};
+
+async function refreshFeed(admin: Admin, source: SourceId, seenAt: string, log: (m: string) => void) {
+  const grants = source === "de-bund" ? await fetchGermanFederal(seenAt, log) : await fetchFundsForNgos(seenAt, log);
+  await upsertRows(admin, grants.map((g) => toRow(g, source, { detailFetchedAt: seenAt, seenAt })));
+  const { count } = await admin.from("opportunities").select("id", { count: "exact", head: true }).eq("source", source).neq("status", "Closed");
+  return { count: count ?? grants.length };
+}
+
 async function tidy(admin: Admin, source: SourceId, seenAt: string) {
   const today = seenAt.slice(0, 10);
   // Listings no longer returned by an official source have closed or been withdrawn. AI search
   // results vary from run to run, so for that source only deadlines and age retire a listing.
-  if (source !== "ai-search") await admin.from("opportunities").update({ status: "Closed" }).eq("source", source).lt("last_seen_at", seenAt).neq("status", "Closed");
+  if (!ACCUMULATING.includes(source)) await admin.from("opportunities").update({ status: "Closed" }).eq("source", source).lt("last_seen_at", seenAt).neq("status", "Closed");
   await admin.from("opportunities").update({ status: "Closed" }).eq("source", source).lt("deadline", today).neq("status", "Closed");
-  const cutoff = new Date(Date.parse(seenAt) - (source === "ai-search" ? 21 : REMOVE_AFTER_DAYS) * 86400000).toISOString();
+  const cutoff = new Date(Date.parse(seenAt) - (ACCUMULATING.includes(source) ? 21 : REMOVE_AFTER_DAYS) * 86400000).toISOString();
   await admin.from("opportunities").delete().eq("source", source).lt("last_seen_at", cutoff);
 }
 
 export async function refreshAllSources(admin: Admin, options: RefreshOptions = {}): Promise<SourceResult[]> {
   const log = options.log ?? (() => {});
-  const sources = options.sources ?? (["eu-portal", "grants.gov", "ai-search"] as SourceId[]);
+  const sources = options.sources ?? (["eu-portal", "de-bund", "fundsforngos", "grants.gov", "ai-search"] as SourceId[]);
   const results: SourceResult[] = [];
   for (const source of sources) {
-    if (source === "ai-search") {
-      if (!options.anthropicApiKey) { log("ai-search: skipped (no ANTHROPIC_API_KEY set)"); continue; }
-      // Created on first use, so the database setup script doesn't need re-running.
-      await admin.from("source_status").upsert({ source, label: "AI web search (foundations & national calls)" }, { onConflict: "source", ignoreDuplicates: true });
-    }
+    if (source === "ai-search" && !options.anthropicApiKey) { log("ai-search: skipped (no ANTHROPIC_API_KEY set; optional)"); continue; }
+    // Status rows for newer sources are created on first use, so the database setup script doesn't need re-running.
+    const label = STATUS_LABELS[source];
+    if (label) await admin.from("source_status").upsert({ source, label }, { onConflict: "source", ignoreDuplicates: true });
     const minInterval = source === "ai-search" ? options.aiMinIntervalMinutes ?? 20 * 60 : options.minIntervalMinutes ?? 0;
     const { data: acquired, error: leaseError } = await admin.rpc("acquire_source_refresh", { source_name: source, min_interval_minutes: minInterval });
     if (leaseError) { results.push({ source, ok: false, count: 0, error: `Could not start refresh: ${leaseError.message}` }); continue; }
@@ -146,6 +162,7 @@ export async function refreshAllSources(admin: Admin, options: RefreshOptions = 
     try {
       const r = source === "eu-portal" ? await refreshEu(admin, seenAt, log)
         : source === "ai-search" ? await refreshAi(admin, seenAt, options, log)
+        : source === "de-bund" || source === "fundsforngos" ? await refreshFeed(admin, source, seenAt, log)
         : await refreshGrantsGov(admin, seenAt, options.grantsGovDetailLimit ?? 400, log);
       await tidy(admin, source, seenAt);
       await admin.from("source_status").update({ refreshed_at: seenAt, item_count: r.count, last_error: null, lease_until: null }).eq("source", source);
