@@ -12,7 +12,8 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "refresh": "bun scripts/refresh-funding.ts"
+    "refresh": "bun scripts/refresh-funding.ts",
+    "report": "bun scripts/relevance-report.ts"
   },
   "overrides": {
     "rolldown": "1.2.1"

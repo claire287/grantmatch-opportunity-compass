@@ -35,12 +35,22 @@ const MISSION_PATTERNS: [string, RegExp][] = [
 // opening of the summary is used for tagging.
 const TAG_WINDOW = 1200;
 
-/** Mission tags are keyword-inferred from official text; they are hints, not eligibility criteria. */
-export function inferMissions(title: string, summary = "", extra = ""): string[] {
+/** Which words triggered each mission tag (used by the relevance report in the refresh log). */
+export function explainMissions(title: string, summary = "", extra = ""): Record<string, string[]> {
   const t = `${title} ${summary.slice(0, TAG_WINDOW)} ${extra}`.toLowerCase()
     // Horizon Europe's standard paragraph on gender analysis appears in almost every call.
     .replace(/integration of the gender dimension[^.]*\./g, " ");
-  return MISSION_PATTERNS.filter(([, re]) => re.test(t)).map(([tag]) => tag);
+  const out: Record<string, string[]> = {};
+  for (const [tag, re] of MISSION_PATTERNS) {
+    const hits = [...t.matchAll(new RegExp(re.source, "g"))].map((m) => m[0]);
+    if (hits.length) out[tag] = hits;
+  }
+  return out;
+}
+
+/** Mission tags are keyword-inferred from official text; they are hints, not eligibility criteria. */
+export function inferMissions(title: string, summary = "", extra = ""): string[] {
+  return Object.keys(explainMissions(title, summary, extra));
 }
 
 export function mapOfficialGrant(hit: OfficialHit, detail: OfficialDetail, fetchedAt: string): Grant {
