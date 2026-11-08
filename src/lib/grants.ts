@@ -81,11 +81,14 @@ export interface ScoreBreakdown {
 export function scoreGrant(g: Grant, profile: string): ScoreBreakdown {
   const pm = (PROFILES[profile] ?? PROFILES.all).missions;
   const overlap = g.missions.filter((m) => pm.includes(m));
-  const mission = Math.round((35 * Math.min(3, overlap.length)) / 3);
-  const geography = ["Europe", "Global"].includes(g.region) ? 25 : 5;
-  const amount = g.amountKnown === false || g.currency === "USD" ? 0 : g.amount >= 50000 ? 15 : 5;
+  // Mission fit dominates: a grant that matches none of the profile's missions can never outrank one
+  // that does, however large or open it is.
+  const mission = [0, 30, 45, 55][Math.min(3, overlap.length)] ?? 0;
+  const geography = ["Europe", "Global"].includes(g.region) ? 15 : 5;
+  const amount = g.amountKnown === false || g.currency === "USD" ? 0 : g.amount >= 50000 ? 10 : 5;
   const status = g.status === "Open" ? 10 : 5;
-  return { total: Math.min(100, mission + geography + amount + status), mission, geography, amount, status, overlap };
+  const raw = mission + geography + amount + status;
+  return { total: overlap.length ? raw : Math.min(raw, 25), mission, geography, amount, status, overlap };
 }
 
 export function parseCSV(s: string): string[][] {

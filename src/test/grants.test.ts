@@ -2,18 +2,24 @@ import { describe, expect, it } from "vitest";
 import { DEMO_GRANTS, grantsFromCSV, scoreGrant } from "@/lib/grants";
 
 describe("grant scoring", () => {
-  it("scores the Migrant Employment Pathways demo at 85 for refugee profile", () => {
+  it("scores the Migrant Employment Pathways demo at 90 for refugee profile", () => {
     const g = DEMO_GRANTS.find((x) => x.name === "Migrant Employment Pathways");
     if (!g) throw new Error("Missing demo fixture");
-    expect(scoreGrant(g, "refugee").total).toBe(85);
+    expect(scoreGrant(g, "refugee").total).toBe(90);
   });
   it("gives non-Europe/Global regions only 5 geography points", () => {
     const g = DEMO_GRANTS.find((x) => x.region === "North America");
     if (!g) throw new Error("Missing demo fixture");
     expect(scoreGrant(g, "all").geography).toBe(5);
   });
-  it("preserves mission weight at 35 with three overlapping missions", () => expect(scoreGrant(DEMO_GRANTS[0], "all").mission).toBe(35));
-  it("preserves funding weight of 15 at the EUR 50000 threshold", () => expect(scoreGrant({ ...DEMO_GRANTS[0], amount: 50000 }, "all").amount).toBe(15));
+  it("gives mission fit 55 points with three overlapping missions", () => expect(scoreGrant(DEMO_GRANTS[0], "all").mission).toBe(55));
+  it("gives funding 10 points at the EUR 50000 threshold", () => expect(scoreGrant({ ...DEMO_GRANTS[0], amount: 50000 }, "all").amount).toBe(10));
+  it("never ranks a grant with no mission match above one with a match", () => {
+    const off = { ...DEMO_GRANTS[0], missions: ["AI & Technology"], amount: 5_000_000, status: "Open" };
+    const on = { ...DEMO_GRANTS[0], missions: ["Refugee Support"], region: "North America", amount: 1000, status: "Upcoming" };
+    expect(scoreGrant(off, "refugee").total).toBe(25);
+    expect(scoreGrant(on, "refugee").total).toBeGreaterThan(scoreGrant(off, "refugee").total);
+  });
   it("preserves status weight of 10 when open and 5 when upcoming", () => {
     expect(scoreGrant({ ...DEMO_GRANTS[0], status: "Open" }, "all").status).toBe(10);
     expect(scoreGrant({ ...DEMO_GRANTS[0], status: "Upcoming" }, "all").status).toBe(5);

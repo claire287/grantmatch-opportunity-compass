@@ -85,7 +85,6 @@ export function mapEuResult(r: EuResult, fetchedAt: string): Grant | null {
   const programme = programmeId ? PROGRAMMES[programmeId] ?? "EU programme" : "EU programme";
   const region = programmeIds.some((id) => GLOBAL_PROGRAMMES.has(id)) ? "Global" : "Europe";
 
-  const keywords = [...all(m, "keywords"), ...all(m, "tags")].join(" ");
   const externalUrl = first(m, "url") || r.url || "";
   const url = type === "1" || !/^https?:\/\//.test(externalUrl) ? `${PORTAL}/topic-details/${encodeURIComponent(identifier.toLowerCase())}` : externalUrl;
   const conditions = plainText(first(m, "topicConditions"));
@@ -96,7 +95,9 @@ export function mapEuResult(r: EuResult, fetchedAt: string): Grant | null {
     funder: type === "8" ? "EU-funded project (cascade funding)" : "European Commission",
     programme,
     region,
-    missions: inferMissions(title, description, `${keywords} ${PROGRAMME_HINTS[programme] ?? ""}`),
+    // The portal's own keyword labels are broad ("Education", "Employment" on unrelated calls), so only the
+    // title, summary and programme purpose are used.
+    missions: inferMissions(title, description, PROGRAMME_HINTS[programme] ?? ""),
     type: "Multilateral",
     amount,
     amountKnown: amount > 0,

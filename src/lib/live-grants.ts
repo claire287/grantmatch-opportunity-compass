@@ -25,7 +25,7 @@ const MISSION_PATTERNS: [string, RegExp][] = [
   ["Refugee Support", /\brefugees?\b|\bdisplaced\b|\basylum\b|(?<!data |cloud |database |workload )\bmigra(nt|nts|tion)\b|third[- ]country nationals?|\bnewcomers?\b|\bresettle/],
   ["Education", /\beducation(al)?\b|\bschools?\b|\bteach(er|ers|ing)\b|\bstudents?\b|\blearners?\b|\bcurricul|\bscholarships?\b|\badult learning\b|\blifelong learning\b/],
   ["Digital Literacy", /digital skills?|digital literacy|computer literacy|digital inclusion|\be-?skills\b|digital competenc|media literacy|coding skills/],
-  ["Workforce Development", /\bworkforce\b|\bemploy(ment|ability|ers?|ees?)\b|\bunemploy|\bjob(s| training| seekers?)\b|\bvocational\b|\bapprentice|\bupskill|\breskill|labou?r market|\bcareers?\b/],
+  ["Workforce Development", /\bworkforce\b|\bemploy(ment|ability)\b|\bunemploy|\bjob(s| training| seekers?)\b|\bvocational\b|\bapprentice|\bupskill|\breskill|labou?r market|\bcareers?\b/],
   ["Women’s Empowerment", /\bwomen\b|\bgirls?\b|gender equality|gender-based|gender gap|\bfemale (entrepreneurs|founders|students|workers)/],
   ["AI & Technology", /artificial intelligence|\bai\b|machine learning|\bedtech\b|educational technolog/],
   ["Economic Inclusion", /economic inclusion|social inclusion|economic empowerment|financial inclusion|\bpoverty\b|\blivelihoods?\b|social entrepreneur|\bmarginali[sz]ed\b/],
@@ -35,15 +35,22 @@ const MISSION_PATTERNS: [string, RegExp][] = [
 // opening of the summary is used for tagging.
 const TAG_WINDOW = 1200;
 
-/** Which words triggered each mission tag (used by the relevance report in the refresh log). */
+const clean = (text: string) => text.toLowerCase()
+  // Horizon Europe's standard paragraph on gender analysis appears in almost every call.
+  .replace(/integration of the gender dimension[^.]*\./g, " ");
+const hits = (re: RegExp, text: string) => [...text.matchAll(new RegExp(re.source, "g"))].map((m) => m[0]);
+
+/**
+ * Which words triggered each mission tag. A mission is tagged when it appears in the title, in the
+ * programme's stated purpose (`extra`), or at least twice in the opening of the summary — a single
+ * passing mention in a long call text (e.g. "education" in a cybersecurity call) is not enough.
+ */
 export function explainMissions(title: string, summary = "", extra = ""): Record<string, string[]> {
-  const t = `${title} ${summary.slice(0, TAG_WINDOW)} ${extra}`.toLowerCase()
-    // Horizon Europe's standard paragraph on gender analysis appears in almost every call.
-    .replace(/integration of the gender dimension[^.]*\./g, " ");
+  const t = clean(title), body = clean(summary.slice(0, TAG_WINDOW)), x = clean(extra);
   const out: Record<string, string[]> = {};
   for (const [tag, re] of MISSION_PATTERNS) {
-    const hits = [...t.matchAll(new RegExp(re.source, "g"))].map((m) => m[0]);
-    if (hits.length) out[tag] = hits;
+    const inTitle = hits(re, t), inBody = hits(re, body), inExtra = hits(re, x);
+    if (inTitle.length || inExtra.length || inBody.length >= 2) out[tag] = [...inTitle, ...inExtra, ...inBody];
   }
   return out;
 }

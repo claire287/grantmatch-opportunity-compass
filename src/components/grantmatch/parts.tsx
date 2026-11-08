@@ -172,7 +172,7 @@ export function GrantDetail({ g, profile, store, onClose }: { g: Grant | null; p
                   </div>
                 </div>
                 <p className="mt-3 text-xs text-muted-foreground">Matching missions: {s.overlap.join(", ") || "limited"}. Scores are heuristic estimates, not eligibility decisions.</p>
-                <p className="mt-2 text-xs text-muted-foreground">Mission: 35 points for 3+ matches (12 for one, 23 for two). Geography: Europe/Global 25, others 5. Funding: €50,000+ 15, below 5. Status: Open 10, otherwise 5. History: 0/15 until verified history exists; maximum currently 85/100. {g.currency === "USD" || g.amountKnown === false ? "Funding size receives 0 points when the amount is unknown or not in EUR; no exchange rate is assumed." : ""} {g.source === "official" ? "Mission tags are keyword-inferred from the official title and summary, not funder eligibility criteria." : ""}</p>
+                <p className="mt-2 text-xs text-muted-foreground">Mission fit: 55 points for 3+ matching missions (30 for one, 45 for two). Geography: Europe/Global 15, others 5. Funding: €50,000+ 10, below 5. Status: Open 10, otherwise 5. Maximum 90/100. Grants matching none of the profile’s missions are capped at 25, so they never outrank a mission match. {g.currency === "USD" || g.amountKnown === false ? "Funding size receives 0 points when the amount is unknown or not in EUR; no exchange rate is assumed." : ""} {g.source === "official" ? "Mission tags are keyword-inferred from the official title and summary, not funder eligibility criteria." : ""}</p>
               </section>
               <section className="space-y-3">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Track</h4>

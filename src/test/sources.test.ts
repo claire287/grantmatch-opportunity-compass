@@ -27,8 +27,16 @@ describe("EU Funding & Tenders Portal mapping", () => {
   it("links to the official topic page", () => expect(g.url).toContain("/topic-details/erasmus-edu-2027-pi-01"));
   it("uses the published per-grant ceiling as the amount", () => { expect(g.amount).toBe(400000); expect(g.amountKnown).toBe(true); });
   it("strips HTML from the official summary", () => expect(g.description).toBe("Supports digital skills & learning for displaced students."));
-  it("infers mission tags from title, summary and keywords", () => expect(g.missions).toEqual(expect.arrayContaining(["Refugee Support", "Education", "Digital Literacy", "Economic Inclusion"])));
-  it("scores EU grants with full geography points", () => expect(scoreGrant(g, "all").geography).toBe(25));
+  it("tags missions named in the title", () => expect(g.missions).toEqual(expect.arrayContaining(["Refugee Support", "Education"])));
+  it("does not tag from a single passing mention or from the portal's broad keyword labels", () => {
+    expect(g.missions).not.toContain("Digital Literacy"); // "digital skills" appears once in the summary
+    expect(g.missions).not.toContain("Economic Inclusion"); // only in the portal's keyword list
+  });
+  it("tags a mission mentioned repeatedly in the summary", () => {
+    const x = mapEuResult({ metadata: { ...euOpen.metadata, descriptionByte: ["Builds digital skills. Digital literacy for teachers."] } }, fetchedAt)!;
+    expect(x.missions).toContain("Digital Literacy");
+  });
+  it("scores EU grants with full geography points", () => expect(scoreGrant(g, "all").geography).toBe(15));
   it("keeps unknown budgets unknown", () => {
     const x = mapEuResult({ metadata: { ...euOpen.metadata, budgetOverview: [""] } }, fetchedAt)!;
     expect(x.amountKnown).toBe(false); expect(x.amount).toBe(0);
@@ -91,7 +99,7 @@ describe("mission inference", () => {
     expect(inferMissions("Advanced materials", "New technologies developed with universities and industry.")).toEqual([]);
   });
   it("still finds real matches", () => {
-    expect(inferMissions("Adult learning for refugees", "Improves employability of women through vocational training.")).toEqual(expect.arrayContaining(["Refugee Support", "Education", "Workforce Development", "Women’s Empowerment"]));
+    expect(inferMissions("Adult learning for refugees", "Improves employability of women and girls through vocational training.")).toEqual(expect.arrayContaining(["Refugee Support", "Education", "Workforce Development", "Women’s Empowerment"]));
   });
   it("only reads the opening of long summaries", () => expect(inferMissions("Grid upgrades", `${"x ".repeat(800)} refugees`)).toEqual([]));
 });
