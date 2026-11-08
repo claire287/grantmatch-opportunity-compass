@@ -35,6 +35,14 @@ const MISSION_PATTERNS: [string, RegExp][] = [
 // opening of the summary is used for tagging.
 const TAG_WINDOW = 1200;
 
+// Calls whose title shows a different context, where mission words mean something else:
+// researcher fellowships mention "teaching" and "employability" of PhD researchers; border and
+// policing calls mention migrants as a security matter, not as people to support.
+const CONTEXT_EXCLUSIONS: [RegExp, string[]][] = [
+  [/\b(msca|marie sk|doctoral|postdoctoral|fellowships?|erc|research careers?|researchers?)\b/, ["Education", "Workforce Development"]],
+  [/\b(borders?|policing|police|law enforcement|crime|criminal|smuggling|security)\b/, ["Refugee Support"]],
+];
+
 const clean = (text: string) => text.toLowerCase()
   // Horizon Europe's standard paragraph on gender analysis appears in almost every call.
   .replace(/integration of the gender dimension[^.]*\./g, " ");
@@ -48,7 +56,9 @@ const hits = (re: RegExp, text: string) => [...text.matchAll(new RegExp(re.sourc
 export function explainMissions(title: string, summary = "", extra = ""): Record<string, string[]> {
   const t = clean(title), body = clean(summary.slice(0, TAG_WINDOW)), x = clean(extra);
   const out: Record<string, string[]> = {};
+  const excluded = new Set(CONTEXT_EXCLUSIONS.filter(([re]) => re.test(t)).flatMap(([, tags]) => tags));
   for (const [tag, re] of MISSION_PATTERNS) {
+    if (excluded.has(tag)) continue;
     const inTitle = hits(re, t), inBody = hits(re, body), inExtra = hits(re, x);
     if (inTitle.length || inExtra.length || inBody.length >= 2) out[tag] = [...inTitle, ...inExtra, ...inBody];
   }

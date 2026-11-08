@@ -101,6 +101,13 @@ describe("mission inference", () => {
   it("still finds real matches", () => {
     expect(inferMissions("Adult learning for refugees", "Improves employability of women and girls through vocational training.")).toEqual(expect.arrayContaining(["Refugee Support", "Education", "Workforce Development", "Women’s Empowerment"]));
   });
+  it("ignores researcher fellowships for education and workforce", () => {
+    expect(inferMissions("MSCA Doctoral Networks 2027", "Doctoral education and teaching; employability and employment of researchers.")).toEqual([]);
+  });
+  it("does not treat border security calls as refugee support", () => {
+    expect(inferMissions("Effective management of EU external borders", "Migrants and migration flows; migration data.")).not.toContain("Refugee Support");
+    expect(inferMissions("Scaling innovations in migration management")).toContain("Refugee Support");
+  });
   it("only reads the opening of long summaries", () => expect(inferMissions("Grid upgrades", `${"x ".repeat(800)} refugees`)).toEqual([]));
 });
 
