@@ -6,18 +6,10 @@ import type { Grant } from "../grants";
 import { inferMissions, plainText } from "../live-grants";
 import { fetchRss, writtenDate, type RssItem } from "./rss";
 
-/** Topic feeds most relevant to Kiron, plus the general latest-calls feed. Each returns the newest listings. */
-export const FUNDSFORNGOS_FEEDS = [
-  "https://www2.fundsforngos.org/category/refugee-asylum-seekers/feed/",
-  "https://www2.fundsforngos.org/category/education/feed/",
-  "https://www2.fundsforngos.org/category/women/feed/",
-  "https://www2.fundsforngos.org/category/youth-adolescents/feed/",
-  "https://www2.fundsforngos.org/category/information-technology/feed/",
-  "https://www2.fundsforngos.org/category/employment-labour/feed/",
-  "https://www2.fundsforngos.org/category/europe/feed/",
-  "https://www2.fundsforngos.org/feed/",
-];
-const PAGES_PER_FEED = 3;
+/** The site's topic feeds (/category/…/feed/) refuse automated requests (403); the general feed is allowed. */
+export const FUNDSFORNGOS_FEEDS = ["https://www2.fundsforngos.org/feed/"];
+/** ~25 listings per page; 8 pages covers roughly the last few weeks of new calls. */
+const PAGES_PER_FEED = 8;
 
 const COUNTRY_REGIONS: [RegExp, string][] = [
   [/\b(europe|eu|germany|france|italy|spain|greece|poland|ukraine|moldova|romania|bulgaria|netherlands|belgium|austria|sweden|portugal|ireland|uk|united kingdom|balkans|serbia|bosnia|albania|kosovo|north macedonia|montenegro|georgia|armenia|türkiye|turkey)\b/, "Europe"],
