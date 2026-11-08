@@ -25,6 +25,11 @@ const PROGRAMMES: Record<string, string> = {
   "43298203": "Union Civil Protection Mechanism", "43252368": "Internal Security Fund", "43637601": "Pilot Projects & Preparatory Actions",
 };
 const GLOBAL_PROGRAMMES = new Set(["45876777", "111111"]);
+// Programme purpose, added to the text used for mission tags (a call's own wording may not repeat it).
+const PROGRAMME_HINTS: Record<string, string> = {
+  "Erasmus+": "education", "European Social Fund+ (ESF+)": "employment social inclusion",
+  "Asylum, Migration and Integration Fund (AMIF)": "migration", "European Solidarity Corps": "social inclusion",
+};
 
 type Meta = Record<string, unknown[] | undefined>;
 export interface EuResult { metadata?: Meta; content?: string; url?: string; reference?: string }
@@ -91,7 +96,7 @@ export function mapEuResult(r: EuResult, fetchedAt: string): Grant | null {
     funder: type === "8" ? "EU-funded project (cascade funding)" : "European Commission",
     programme,
     region,
-    missions: inferMissions(`${title} ${description} ${keywords} ${programme}`),
+    missions: inferMissions(title, description, `${keywords} ${PROGRAMME_HINTS[programme] ?? ""}`),
     type: "Multilateral",
     amount,
     amountKnown: amount > 0,

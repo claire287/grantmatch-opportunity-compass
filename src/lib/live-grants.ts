@@ -18,19 +18,28 @@ export function officialDate(value: unknown): string | undefined {
   return date;
 }
 
+// Word-boundary patterns, tuned to avoid common false matches in long official texts:
+// "deployment" (employ), "machine learning" (learning), "data migration", Horizon Europe's standard
+// "gender dimension" paragraph, and generic "technology"/"universities" wording in research calls.
 const MISSION_PATTERNS: [string, RegExp][] = [
-  ["Refugee Support", /refugee|displaced|asylum|migra(nt|tion)|third[- ]country national|newcomer|resettle/],
-  ["Education", /educat|learning|school|college|universit|higher ed|student|teach|curricul|scholarship/],
-  ["Digital Literacy", /digital skill|digital literacy|computer literacy|digital inclusion|e-?skills|digital competenc/],
-  ["Workforce Development", /workforce|employ|job training|vocational|apprentic|upskill|reskill|labou?r market|career/],
-  ["Women’s Empowerment", /\bwomen\b|\bgirls?\b|gender|female/],
-  ["AI & Technology", /artificial intelligence|\bai\b|machine learning|technolog|digital transformation/],
-  ["Economic Inclusion", /economic inclusion|economic empowerment|social inclusion|poverty|livelihood|entrepreneur/],
+  ["Refugee Support", /\brefugees?\b|\bdisplaced\b|\basylum\b|(?<!data |cloud |database |workload )\bmigra(nt|nts|tion)\b|third[- ]country nationals?|\bnewcomers?\b|\bresettle/],
+  ["Education", /\beducation(al)?\b|\bschools?\b|\bteach(er|ers|ing)\b|\bstudents?\b|\blearners?\b|\bcurricul|\bscholarships?\b|\badult learning\b|\blifelong learning\b/],
+  ["Digital Literacy", /digital skills?|digital literacy|computer literacy|digital inclusion|\be-?skills\b|digital competenc|media literacy|coding skills/],
+  ["Workforce Development", /\bworkforce\b|\bemploy(ment|ability|ers?|ees?)\b|\bunemploy|\bjob(s| training| seekers?)\b|\bvocational\b|\bapprentice|\bupskill|\breskill|labou?r market|\bcareers?\b/],
+  ["Women’s Empowerment", /\bwomen\b|\bgirls?\b|gender equality|gender-based|gender gap|\bfemale (entrepreneurs|founders|students|workers)/],
+  ["AI & Technology", /artificial intelligence|\bai\b|machine learning|\bedtech\b|educational technolog/],
+  ["Economic Inclusion", /economic inclusion|social inclusion|economic empowerment|financial inclusion|\bpoverty\b|\blivelihoods?\b|social entrepreneur|\bmarginali[sz]ed\b/],
 ];
 
+// Long official texts end in generic boilerplate (budgets, standard conditions), so only the
+// opening of the summary is used for tagging.
+const TAG_WINDOW = 1200;
+
 /** Mission tags are keyword-inferred from official text; they are hints, not eligibility criteria. */
-export function inferMissions(text: string): string[] {
-  const t = text.toLowerCase();
+export function inferMissions(title: string, summary = "", extra = ""): string[] {
+  const t = `${title} ${summary.slice(0, TAG_WINDOW)} ${extra}`.toLowerCase()
+    // Horizon Europe's standard paragraph on gender analysis appears in almost every call.
+    .replace(/integration of the gender dimension[^.]*\./g, " ");
   return MISSION_PATTERNS.filter(([, re]) => re.test(t)).map(([tag]) => tag);
 }
 
@@ -47,7 +56,7 @@ export function mapOfficialGrant(hit: OfficialHit, detail: OfficialDetail, fetch
   const status = forecast ? "Upcoming" : deadline !== "Not announced" && deadline < today ? "Closed" : opensOn && opensOn > today ? "Upcoming" : "Open";
   return {
     id: `gov-${hit.id}`, name: plainText(hit.title), funder: plainText(hit.agency ?? hit.agencyName ?? hit.agencyCode) || "U.S. federal agency", region: "North America",
-    missions: inferMissions(`${hit.title} ${description}`), type: "Government",
+    missions: inferMissions(hit.title, description), type: "Government",
     amount: amountKnown ? Number(rawAmount) : 0, amountKnown, currency: "USD", status, deadline,
     url: `https://www.grants.gov/search-results-detail/${encodeURIComponent(hit.id)}`,
     eligibility: plainText(info.applicantEligibilityDesc) || "See official notice for applicant and geographic eligibility.",

@@ -5,6 +5,7 @@ import type { Database } from "@/integrations/supabase/types";
 import type { Grant } from "./grants";
 import { fetchEuGrants } from "./sources/eu-portal";
 import { fetchGrantsGovDetail, grantsGovChangeKey, grantsGovListing, searchAllGrantsGov } from "./sources/grants-gov";
+import { inferMissions } from "./live-grants";
 import { fromRow, toRow, type OpportunityRow, type SourceId } from "./opportunities";
 
 type Admin = SupabaseClient<Database>;
@@ -40,6 +41,9 @@ async function existingRows(admin: Admin, source: SourceId): Promise<Map<string,
 }
 
 /** Recomputes date-driven status on a stored record without refetching it. */
+/** Re-applies the current mission rules to a stored record, so rule changes reach existing data. */
+export const retag = (g: Grant): Grant => ({ ...g, missions: inferMissions(g.name, g.description ?? "") });
+
 export function refreshStatus(g: Grant, today: string): Grant {
   const deadline = /^\d{4}-\d{2}-\d{2}$/.test(g.deadline) ? g.deadline : undefined;
   if (deadline && deadline < today) return { ...g, status: "Closed" };
@@ -68,7 +72,7 @@ async function refreshGrantsGov(admin: Admin, seenAt: string, detailLimit: numbe
     const key = grantsGovChangeKey(hit);
     const prev = existing.get(`gov-${hit.id}`);
     const fresh = prev?.detail_fetched_at && prev.change_key === key && Date.now() - Date.parse(prev.detail_fetched_at) < DETAIL_MAX_AGE_MS;
-    if (prev && fresh) rows.push(toRow(refreshStatus(fromRow(prev), today), "grants.gov", { changeKey: key, detailFetchedAt: prev.detail_fetched_at, seenAt }));
+    if (prev && fresh) rows.push(toRow(refreshStatus(retag(fromRow(prev)), today), "grants.gov", { changeKey: key, detailFetchedAt: prev.detail_fetched_at, seenAt }));
     else needDetail.push(hit);
   }
 
@@ -84,7 +88,7 @@ async function refreshGrantsGov(admin: Admin, seenAt: string, detailLimit: numbe
   for (const hit of [...deferred, ...queue.filter((_, i) => !detailed[i])]) {
     const prev = existing.get(`gov-${hit.id}`);
     // Keep earlier details if we have them; the stale change key makes the next run re-read this listing.
-    const g = prev?.detail_fetched_at ? refreshStatus(fromRow(prev), today) : grantsGovListing(hit, seenAt);
+    const g = prev?.detail_fetched_at ? refreshStatus(retag(fromRow(prev)), today) : grantsGovListing(hit, seenAt);
     rows.push(toRow(g, "grants.gov", { changeKey: prev?.change_key ?? null, detailFetchedAt: prev?.detail_fetched_at ?? null, seenAt }));
   }
   log(`Grants.gov: read ${fetched} listings in full, ${deferred.length} queued for later runs`);

@@ -14,7 +14,7 @@ import { sourceOf } from "@/lib/opportunities";
 import type { FundingSearchInput } from "@/lib/live-grants.functions";
 import { cn } from "@/lib/utils";
 import { useGrantStore } from "./use-grant-store";
-import { AddGrantDialog, GrantCard, GrantDetail, ScoreRing, SourceBadge, selectCls } from "./parts";
+import { AddGrantDialog, GrantCard, GrantDetail, ScoreRing, SourceBadge, niceDate, selectCls } from "./parts";
 
 type View = "discover" | "saved" | "pipeline" | "compare" | "reminders";
 const NAV: { id: View; label: string; icon: typeof Compass }[] = [
@@ -340,7 +340,7 @@ function Compare({ grants, profile, onOpen, onRemove }: { grants: Grant[]; profi
     ["Fit score", (g) => <ScoreRing value={scoreGrant(g, profile).total} size={52} />],
     ["Data source", (g) => <SourceBadge source={g.source} id={g.id} />],
     ["Funder", (g) => g.funder], ["Amount", (g) => fundingAmount(g)], ["Region", (g) => g.region],
-    ["Type", (g) => g.type], ["Status", (g) => g.status], ["Deadline", (g) => g.deadline],
+    ["Type", (g) => g.type], ["Status", (g) => g.status], ["Deadline", (g) => niceDate(g.deadline)],
     ["Opening", (g) => g.opensOn || "Not announced"],
     ["Eligibility", (g) => g.eligibility], ["Missions", (g) => g.missions.join(", ")],
   ];

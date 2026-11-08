@@ -46,6 +46,28 @@ export function ScoreRing({ value, size = 64 }: { value: number; size?: number }
   );
 }
 
+/** "2027-03-05" → "5 Mar 2027"; anything else (e.g. "Not announced") is shown as is. */
+export function niceDate(value?: string): string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return value || "Not announced";
+  return new Date(`${value}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+/** First couple of sentences, with the rest behind "Read more". */
+export function ShortText({ text, limit = 280, className }: { text: string; limit?: number; className?: string }) {
+  const [open, setOpen] = useState(false);
+  if (text.length <= limit + 40) return <p className={className}>{text}</p>;
+  // Cut at the last sentence end before the limit, or at a word boundary.
+  const head = text.slice(0, limit);
+  const stop = Math.max(head.lastIndexOf(". "), head.lastIndexOf("? "), head.lastIndexOf("! "));
+  const short = stop > limit * 0.5 ? head.slice(0, stop + 1) : `${head.slice(0, head.lastIndexOf(" "))}…`;
+  return (
+    <div className={className}>
+      <p>{open ? text : short}</p>
+      <button type="button" onClick={() => setOpen(!open)} className="mt-1 text-xs font-semibold text-primary hover:underline">{open ? "Show less" : "Read more"}</button>
+    </div>
+  );
+}
+
 const selectCls = "h-9 rounded-md border border-input bg-card px-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring";
 
 export function StageSelect({ value, onChange }: { value?: string; onChange: (v: string) => void }) {
@@ -77,14 +99,14 @@ export function GrantCard({ g, profile, store, onOpen }: { g: Grant; profile: st
       <dl className="mt-4 grid grid-cols-3 gap-2 text-xs">
         <div><dt className="text-muted-foreground">{g.source === "official" ? "Award ceiling" : "Amount"}</dt><dd className="font-semibold">{fundingAmount(g)}</dd></div>
         <div><dt className="text-muted-foreground">Region</dt><dd className="font-semibold">{g.region}</dd></div>
-        <div><dt className="text-muted-foreground">Type</dt><dd className="font-semibold">{g.type}</dd></div>
+        <div><dt className="text-muted-foreground">{g.status === "Upcoming" ? (g.openingEstimated ? "Expected opening" : "Opens") : "Deadline"}</dt><dd className="font-semibold">{g.status === "Upcoming" ? niceDate(g.opensOn) : niceDate(g.deadline)}</dd></div>
       </dl>
       <div className="mt-3 flex flex-wrap gap-1.5">
         {g.missions.map((m) => (
           <span key={m} className={cn("rounded-md px-2 py-0.5 text-[11px]", s.overlap.includes(m) ? "bg-accent font-semibold text-accent-foreground" : "bg-muted text-muted-foreground")}>{m}</span>
         ))}
       </div>
-      {g.status === "Upcoming" && <p className="mt-3 text-xs text-muted-foreground">{g.openingEstimated ? "Expected opening" : "Opens"}: {g.opensOn || "Not announced"}</p>}
+      {g.status === "Upcoming" && /^\d{4}-\d{2}-\d{2}$/.test(g.deadline) && <p className="mt-3 text-xs text-muted-foreground">Deadline: {niceDate(g.deadline)}</p>}
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t pt-3" onClick={(e) => e.stopPropagation()}>
         <Button size="sm" variant={isSaved ? "default" : "outline"} onClick={() => store.toggleSaved(g.id)}>
           <Star className={cn("h-4 w-4", isSaved && "fill-current")} /> {isSaved ? "Saved" : "Save"}
@@ -123,17 +145,17 @@ export function GrantDetail({ g, profile, store, onClose }: { g: Grant | null; p
                   <div><dt className="text-muted-foreground">{g.source === "official" ? "Award ceiling" : "Amount"}</dt><dd className="font-display text-lg font-semibold">{fundingAmount(g)}</dd></div>
                   <div><dt className="text-muted-foreground">Status</dt><dd className="font-semibold">{g.status}</dd></div>
                   <div><dt className="text-muted-foreground">Funding type</dt><dd className="font-semibold">{g.type}</dd></div>
-                  <div><dt className="text-muted-foreground">Deadline</dt><dd className="font-semibold">{g.deadline || "Unknown"}</dd></div>
+                  <div><dt className="text-muted-foreground">Deadline</dt><dd className="font-semibold">{niceDate(g.deadline)}</dd></div>
                   <div><dt className="text-muted-foreground">Region</dt><dd className="font-semibold">{g.region}</dd></div>
-                  <div><dt className="text-muted-foreground">{g.openingEstimated ? "Expected opening" : "Opening date"}</dt><dd className="font-semibold">{g.opensOn || "Not announced"}</dd></div>
+                  <div><dt className="text-muted-foreground">{g.openingEstimated ? "Expected opening" : "Opening date"}</dt><dd className="font-semibold">{niceDate(g.opensOn)}</dd></div>
                 </dl>
                 {g.fetchedAt && <p className="mt-2 text-xs text-muted-foreground">Source checked: {new Date(g.fetchedAt).toLocaleString()}{sourceOf(g) ? ` · ${SOURCE_LABELS[sourceOf(g)!]}` : ""}. {sourceOf(g) === "grants.gov" ? "U.S. federal funding; eligibility outside the U.S. is not implied." : sourceOf(g) === "eu-portal" ? "EU funding; most calls are open to organisations in EU Member States, but each call sets its own rules." : ""}</p>}
                 {g.openingEstimated && <p className="mt-2 text-xs text-muted-foreground">Forecast dates are estimates and may change; an expected date alone does not mean applications are open.</p>}
               </section>
-              {g.description && <section><h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">Official summary</h4><p className="text-sm">{g.description}</p></section>}
+              {g.description && <section><h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">Official summary</h4><ShortText text={g.description} className="text-sm" /></section>}
               <section>
                 <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">Eligibility requirements</h4>
-                <p className="rounded-lg border p-3 text-sm">{g.eligibility || "Unknown"}</p>
+                <ShortText text={g.eligibility || "Unknown"} limit={220} className="rounded-lg border p-3 text-sm" />
                 <p className="mt-2 text-xs text-muted-foreground">Geographic and applicant eligibility must be confirmed against the official source.</p>
               </section>
               <section>

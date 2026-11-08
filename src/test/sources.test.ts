@@ -40,6 +40,9 @@ describe("EU Funding & Tenders Portal mapping", () => {
   it("marks Global Europe (NDICI) calls as global", () => {
     expect(mapEuResult({ metadata: { ...euOpen.metadata, frameworkProgramme: ["45876777"] } }, fetchedAt)!.region).toBe("Global");
   });
+  it("tags Erasmus+ calls as education even when the text doesn't say so", () => {
+    expect(mapEuResult({ metadata: { ...euOpen.metadata, title: ["Cooperation partnerships"], descriptionByte: ["Partnerships."], keywords: [] } }, fetchedAt)!.missions).toContain("Education");
+  });
   it("closes calls whose deadline has passed", () => {
     expect(mapEuResult({ metadata: { ...euOpen.metadata, deadlineDate: ["2026-01-01"], budgetOverview: [""] } }, fetchedAt)!.status).toBe("Closed");
   });
@@ -82,6 +85,15 @@ describe("database rows", () => {
 describe("mission inference", () => {
   it("recognises migration and integration wording", () => expect(inferMissions("Integration of third-country nationals")).toContain("Refugee Support"));
   it("does not tag 'ai' inside other words", () => expect(inferMissions("Maintaining rail infrastructure")).not.toContain("AI & Technology"));
+  it("ignores common false matches in long official texts", () => {
+    expect(inferMissions("Strengthening EU cybersecurity capacities", "Supports deployment of secure systems and e-learning platforms. Data migration to the cloud.")).toEqual([]);
+    expect(inferMissions("Bioeconomy places", "Integration of the gender dimension (sex and gender analysis) in research content is mandatory.")).toEqual([]);
+    expect(inferMissions("Advanced materials", "New technologies developed with universities and industry.")).toEqual([]);
+  });
+  it("still finds real matches", () => {
+    expect(inferMissions("Adult learning for refugees", "Improves employability of women through vocational training.")).toEqual(expect.arrayContaining(["Refugee Support", "Education", "Workforce Development", "Women’s Empowerment"]));
+  });
+  it("only reads the opening of long summaries", () => expect(inferMissions("Grid upgrades", `${"x ".repeat(800)} refugees`)).toEqual([]));
 });
 
 describe("source fetching (network stubbed)", () => {
