@@ -40,6 +40,8 @@ const TAG_WINDOW = 1200;
 // policing calls mention migrants as a security matter, not as people to support.
 const CONTEXT_EXCLUSIONS: [RegExp, string[]][] = [
   [/\b(msca|marie sk|doctoral|postdoctoral|fellowships?|erc|research careers?|researchers?)\b/, ["Education", "Workforce Development"]],
+  // U.S. medical/scientific research training (NIH "R25"/"K07" awards, graduate STEM research programmes).
+  [/\b(research education|research service award|career award|clinical|biomedical|graduate education|postbaccalaureate|[krt]\d\d)\b/, ["Education", "Workforce Development"]],
   [/\b(borders?|policing|police|law enforcement|crime|criminal|smuggling|security)\b/, ["Refugee Support"]],
 ];
 

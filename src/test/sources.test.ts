@@ -104,6 +104,9 @@ describe("mission inference", () => {
   it("ignores researcher fellowships for education and workforce", () => {
     expect(inferMissions("MSCA Doctoral Networks 2027", "Doctoral education and teaching; employability and employment of researchers.")).toEqual([]);
   });
+  it("ignores medical research training awards", () => {
+    expect(inferMissions("NIA Summer Research Education Program (R25 Clinical Trial Not Allowed)", "Education for students; careers.")).toEqual([]);
+  });
   it("does not treat border security calls as refugee support", () => {
     expect(inferMissions("Effective management of EU external borders", "Migrants and migration flows; migration data.")).not.toContain("Refugee Support");
     expect(inferMissions("Scaling innovations in migration management")).toContain("Refugee Support");
