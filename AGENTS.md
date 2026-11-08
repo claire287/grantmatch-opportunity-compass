@@ -1,15 +1,5 @@
-<!-- LOVABLE:BEGIN -->
-> [!IMPORTANT]
-> This project is connected to [Lovable](https://lovable.dev). Avoid rewriting
-> published git history — force pushing, or rebasing/amending/squashing commits
-> that are already pushed — as it rewrites history on Lovable's side and the
-> user will likely lose their project history.
->
-> Commits you push to the connected branch sync back to Lovable and show up in
-> the editor, so keep the branch in a working state.
-<!-- LOVABLE:END -->
-
-- GrantMatch scoring and CSV logic stays in src/lib/grants.ts; existing saves, pipeline and watches remain browser-local to preserve prototype compatibility.
-- Official funding uses a public read-only Cloud cache and fixed-source server helpers with a database lease; this avoids paid research APIs and duplicate refresh requests.
-- Live records retain native currency and unknown values; never treat notice posting dates as forecast opening dates or convert currency without a supplied rate.
-- Official source refresh is daily with on-open stale-cache reconciliation; dashboard checks read the cache and calendar exports are static, so alerts never imply background browser delivery.
+- GrantMatch scoring and CSV logic stays in src/lib/grants.ts; saves, pipeline and watches remain browser-local. Only official grants that are saved/watched/compared/in the pipeline are copied into localStorage.
+- Live funding lives in the Supabase `opportunities` table (schema: supabase/schema.sql). Sources: EU Funding & Tenders Portal (src/lib/sources/eu-portal.ts) and Grants.gov (src/lib/sources/grants-gov.ts). Both are free public APIs; no paid research APIs.
+- Refresh runs every 4 hours from .github/workflows/refresh-funding.yml (`bun run refresh`), writing with the service-role key. POST /api/public/refresh-funding (Bearer CRON_SECRET) is a manual trigger.
+- The website only reads via the publishable key and the `search_opportunities` RPC; search, filters and profile-based ordering run in Postgres.
+- Live records retain native currency and unknown values; never treat notice posting dates as forecast opening dates or convert currency without a supplied rate. Never present demo or user-added grants as official.

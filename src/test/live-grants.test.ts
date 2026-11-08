@@ -7,7 +7,7 @@ const fetchedAt = "2026-10-29T14:00:00Z";
 const forecast = mapOfficialGrant(hit, { forecast: { estSynopsisPostingDateStr: "2026-11-20-00-00-00", estApplicationResponseDateStr: "2027-01-15-00-00-00" } }, fetchedAt);
 
 describe("official funding rules", () => {
-  it("refreshes source data at a daily interval", () => expect(REFRESH_MS).toBe(86400000));
+  it("refreshes source data every 4 hours", () => expect(REFRESH_MS).toBe(4 * 60 * 60 * 1000));
   it("uses forecast opening, not the older notice posting date", () => {
     expect(forecast.opensOn).toBe("2026-11-20"); expect(forecast.status).toBe("Upcoming"); expect(forecast.openingEstimated).toBe(true);
   });

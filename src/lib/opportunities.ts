@@ -1,0 +1,55 @@
+// Converts between the app's Grant shape and rows in the `opportunities` table.
+import type { Grant } from "./grants";
+import { officialDate } from "./live-grants";
+
+export type SourceId = "grants.gov" | "eu-portal";
+export const SOURCE_LABELS: Record<SourceId, string> = { "grants.gov": "Grants.gov", "eu-portal": "EU Funding & Tenders Portal" };
+
+export interface OpportunityRow {
+  id: string;
+  source: SourceId;
+  name: string;
+  funder: string;
+  programme: string | null;
+  region: string;
+  missions: string[];
+  type: string;
+  amount: number;
+  amount_known: boolean;
+  currency: string;
+  status: string;
+  opens_on: string | null;
+  opening_estimated: boolean;
+  deadline: string | null;
+  url: string;
+  eligibility: string;
+  description: string;
+  change_key: string | null;
+  detail_fetched_at: string | null;
+  last_seen_at: string;
+  updated_at?: string;
+}
+
+export function toRow(g: Grant, source: SourceId, extra: { changeKey?: string | null; detailFetchedAt?: string | null; seenAt: string }): OpportunityRow {
+  return {
+    id: g.id, source, name: g.name, funder: g.funder, programme: g.programme ?? null, region: g.region, missions: g.missions,
+    type: g.type, amount: g.amount, amount_known: g.amountKnown !== false && g.amount > 0, currency: g.currency ?? "EUR",
+    status: g.status, opens_on: g.opensOn ?? null, opening_estimated: !!g.openingEstimated, deadline: officialDate(g.deadline) ?? null,
+    url: g.url, eligibility: g.eligibility, description: g.description ?? "", change_key: extra.changeKey ?? null,
+    detail_fetched_at: extra.detailFetchedAt ?? null, last_seen_at: extra.seenAt, updated_at: extra.seenAt,
+  };
+}
+
+export function fromRow(r: Partial<OpportunityRow> & Pick<OpportunityRow, "id" | "name">): Grant {
+  return {
+    id: r.id, name: r.name, funder: r.funder ?? "", region: r.region ?? "Global", missions: r.missions ?? [], type: r.type ?? "Government",
+    amount: Number(r.amount ?? 0), amountKnown: !!r.amount_known, currency: r.currency === "USD" ? "USD" : "EUR",
+    status: r.status ?? "Open", deadline: r.deadline ?? "Not announced", opensOn: r.opens_on ?? undefined,
+    openingEstimated: !!r.opening_estimated, url: r.url ?? "", eligibility: r.eligibility || "See the official notice for eligibility.",
+    description: r.description || undefined, programme: r.programme ?? undefined, source: "official",
+    fetchedAt: r.updated_at ?? r.last_seen_at ?? undefined,
+  };
+}
+
+/** The official source a grant came from, based on its id prefix. */
+export const sourceOf = (g: Pick<Grant, "id">): SourceId | null => (g.id.startsWith("gov-") ? "grants.gov" : g.id.startsWith("eu-") ? "eu-portal" : null);

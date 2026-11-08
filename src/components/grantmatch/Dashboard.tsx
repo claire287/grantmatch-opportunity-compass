@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Compass, Star, KanbanSquare, ArrowLeftRight, Search, SlidersHorizontal, Upload, Plus, Menu, Sparkles, ChevronDown, FlaskConical, X, RefreshCw, Bell, Globe } from "lucide-react";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,8 +8,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { MISSIONS, PROFILES, REGIONS, STAGES, STATUSES, TYPES, fundingAmount, grantsFromCSV, scoreGrant, type Grant } from "@/lib/grants";
-import { officialFundingQuery } from "@/lib/live-grants-query";
+import { fundingSourcesQuery, officialByIdsQuery, officialSearchQuery } from "@/lib/live-grants-query";
 import { hasOpened } from "@/lib/live-grants";
+import { sourceOf } from "@/lib/opportunities";
+import type { FundingSearchInput } from "@/lib/live-grants.functions";
 import { cn } from "@/lib/utils";
 import { useGrantStore } from "./use-grant-store";
 import { AddGrantDialog, GrantCard, GrantDetail, ScoreRing, SourceBadge, selectCls } from "./parts";
@@ -30,10 +32,32 @@ const TITLES: Record<View, [string, string]> = {
   reminders: ["Opening reminders", "Watched opportunities and announced opening dates."],
 };
 const DEFAULT_FILTERS = { profile: "all", regions: [] as string[], missions: [] as string[], type: "All", minimum: 0, status: "All", source: "All" };
+type Filters = typeof DEFAULT_FILTERS;
+const OFFICIAL_SOURCES = ["All", "official", "grants.gov", "eu-portal"];
+
+/** What the dashboard asks the live database for. Closed calls are hidden unless "Closed" is chosen. */
+export function liveSearchInput(f: Filters, q: string): FundingSearchInput {
+  return {
+    q: q.trim() || undefined,
+    regions: f.regions.length ? f.regions : undefined,
+    missions: f.missions.length ? f.missions : undefined,
+    types: f.type !== "All" ? [f.type] : undefined,
+    statuses: f.status !== "All" ? [f.status] : ["Open", "Upcoming"],
+    sources: f.source === "grants.gov" || f.source === "eu-portal" ? [f.source] : undefined,
+    minEur: f.minimum || undefined,
+    preferMissions: (PROFILES[f.profile] ?? PROFILES["all"])?.missions ?? [],
+  };
+}
+export const INITIAL_SEARCH = liveSearchInput(DEFAULT_FILTERS, "");
+
+function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value);
+  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
+  return v;
+}
 
 export function Dashboard() {
-  const live = useSuspenseQuery(officialFundingQuery);
-  const store = useGrantStore(live.data.grants);
+  const store = useGrantStore();
   const [showDemo, setShowDemo] = useState(false);
   const [view, setView] = useState<View>("discover");
   const [q, setQ] = useState("");
@@ -45,9 +69,34 @@ export function Dashboard() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  // Live official funding: searched server-side across every connected source.
+  const debouncedQ = useDebounced(q, 300);
+  const officialWanted = view === "discover" && OFFICIAL_SOURCES.includes(f.source);
+  const searchInput = useMemo(() => liveSearchInput(f, debouncedQ), [f, debouncedQ]);
+  const live = useQuery({ ...officialSearchQuery(searchInput), enabled: officialWanted });
+  const sources = useQuery(fundingSourcesQuery);
+  const liveGrants = useMemo(() => (officialWanted ? live.data?.grants ?? [] : []), [officialWanted, live.data]);
+  const liveIds = useMemo(() => new Set(liveGrants.map((g) => g.id)), [liveGrants]);
+  useEffect(() => store.setLive(liveGrants), [liveGrants, store.setLive]);
+
+  // Keep saved / watched official grants current, so opening alerts reflect the latest refresh.
+  const pinnedIds = useMemo(() => store.grants.filter((g) => g.source === "official").map((g) => g.id), [store.grants]);
+  const pinnedFresh = useQuery(officialByIdsQuery(pinnedIds));
+  useEffect(() => { if (pinnedFresh.data) store.refreshOfficial(pinnedFresh.data); }, [pinnedFresh.data, store.refreshOfficial]);
+
+  const pool = useMemo(() => {
+    if (view !== "discover") return store.grants;
+    const merged = new Map(store.grants.map((g) => [g.id, g]));
+    for (const g of liveGrants) merged.set(g.id, g);
+    return [...merged.values()];
+  }, [view, store.grants, liveGrants]);
+
   const results = useMemo(() => {
     const ql = q.toLowerCase();
-    return store.grants
+    const sourceMatch = (g: Grant) => f.source === "All" || (OFFICIAL_SOURCES.includes(f.source)
+      ? g.source === "official" && (f.source === "official" || sourceOf(g) === f.source)
+      : g.source === f.source);
+    return pool
       .filter((g) =>
         (showDemo || g.source !== "demo") &&
         (view !== "reminders" || !!store.watches[g.id]) &&
@@ -57,16 +106,19 @@ export function Dashboard() {
         (!f.regions.length || f.regions.includes(g.region)) &&
         (!f.missions.length || g.missions.some((m) => f.missions.includes(m))) &&
         (f.type === "All" || g.type === f.type) &&
-        (f.status === "All" || g.status === f.status) &&
-        (f.source === "All" || g.source === f.source) &&
+        (f.status === "All" ? view !== "discover" || g.source !== "official" || g.status !== "Closed" : g.status === f.status) &&
+        sourceMatch(g) &&
         (!f.minimum || (g.currency !== "USD" && g.amountKnown !== false && g.amount >= f.minimum)) &&
-        [g.name, g.funder, g.region, ...g.missions].join(" ").toLowerCase().includes(ql))
-      .sort((a, b) => sort === "score" ? scoreGrant(b, f.profile).total - scoreGrant(a, f.profile).total : sort === "amount" ? b.amount - a.amount : a.name.localeCompare(b.name));
-  }, [store.grants, store.saved, store.compared, store.pipeline, store.watches, view, f, q, sort, showDemo]);
+        // Live results were already text-matched on the server (including their summaries).
+        (liveIds.has(g.id) || [g.name, g.funder, g.region, g.programme ?? "", ...g.missions].join(" ").toLowerCase().includes(ql)))
+      .sort((a, b) => sort === "score" ? scoreGrant(b, f.profile).total - scoreGrant(a, f.profile).total : sort === "amount" ? b.amount - a.amount : sort === "deadline" ? (a.deadline || "9").localeCompare(b.deadline || "9") : a.name.localeCompare(b.name));
+  }, [pool, liveIds, store.saved, store.compared, store.pipeline, store.watches, view, f, q, sort, showDemo]);
 
   const activeFilters = f.regions.length + f.missions.length + (f.type !== "All" ? 1 : 0) + (f.status !== "All" ? 1 : 0) + (f.minimum ? 1 : 0) + (f.source !== "All" ? 1 : 0);
-  const detail = store.grants.find((g) => g.id === detailId) ?? null;
-  const counts = { discover: store.grants.filter((g) => showDemo || g.source !== "demo").length, saved: store.saved.length, pipeline: Object.keys(store.pipeline).length, compare: store.compared.length, reminders: Object.keys(store.watches).length };
+  const detail = pool.find((g) => g.id === detailId) ?? store.grants.find((g) => g.id === detailId) ?? null;
+  const liveTotal = officialWanted ? live.data?.total ?? 0 : 0;
+  const localVisible = store.grants.filter((g) => g.source !== "official" && (showDemo || g.source !== "demo")).length;
+  const counts = { discover: localVisible + liveTotal, saved: store.saved.length, pipeline: Object.keys(store.pipeline).length, compare: store.compared.length, reminders: Object.keys(store.watches).length };
   const opened = store.grants.filter((g) => store.watches[g.id] && hasOpened(g, store.watches[g.id]));
   const demoCount = store.grants.filter((g) => g.source === "demo").length;
   const verifiedCount = store.grants.filter((g) => g.source === "verified").length;
@@ -110,7 +162,7 @@ export function Dashboard() {
         <p className="mt-2 text-xs opacity-60">Scores reflect overlap with: {PROFILES[f.profile].missions.join(", ")}.</p>
       </div>
       <div className="mt-auto m-4 rounded-lg border border-sidebar-border p-3 text-xs opacity-80">
-        Official funding: Grants.gov. Your saves and opening watches stay in this browser.
+        Official funding: EU Funding &amp; Tenders Portal and Grants.gov, refreshed every 4 hours. Your saves and opening watches stay in this browser.
       </div>
     </div>
   );
@@ -147,11 +199,23 @@ export function Dashboard() {
 
           <section className="space-y-3 border-b pb-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div><h2 className="flex items-center gap-2 text-sm font-semibold"><Globe className="h-4 w-4 text-verified" />Official funding · Grants.gov</h2><p className="mt-1 text-xs text-muted-foreground">Last checked: {live.data.refreshedAt ? new Date(live.data.refreshedAt).toLocaleString() : "Not yet fetched"} · Daily source refresh · Dashboard checks every 15 minutes while open</p></div>
-              <Button variant="outline" size="sm" disabled={live.isFetching} onClick={() => live.refetch()}><RefreshCw className={cn("h-4 w-4", live.isFetching && "animate-spin")} />{live.isFetching ? "Checking…" : "Check for updates"}</Button>
+              <div>
+                <h2 className="flex items-center gap-2 text-sm font-semibold"><Globe className="h-4 w-4 text-verified" />Live official funding</h2>
+                <p className="mt-1 text-xs text-muted-foreground">Official databases are re-checked every 4 hours. Search covers every listing, including summaries.</p>
+              </div>
+              <Button variant="outline" size="sm" disabled={live.isFetching || sources.isFetching} onClick={() => { live.refetch(); sources.refetch(); }}><RefreshCw className={cn("h-4 w-4", (live.isFetching || sources.isFetching) && "animate-spin")} />{live.isFetching ? "Checking…" : "Check for updates"}</Button>
             </div>
-            <p className="text-xs text-muted-foreground">Limited U.S. federal sample for refugee, education and workforce topics, including forecasts; not worldwide coverage. European funding is not automatically connected. Applicant eligibility must be checked. USD amounts are not converted to EUR.</p>
-            {live.data.error && <p role="alert" className="text-sm text-destructive">{live.data.error}</p>}
+            <ul className="grid gap-2 sm:grid-cols-2">
+              {(sources.data?.sources ?? []).map((src) => (
+                <li key={src.source} className="rounded-lg border bg-card p-3 text-xs">
+                  <p className="font-semibold text-foreground">{src.label}</p>
+                  <p className="mt-0.5 text-muted-foreground">{src.refreshedAt ? `${src.count.toLocaleString()} listings · updated ${new Date(src.refreshedAt).toLocaleString()}` : "Waiting for first refresh"}</p>
+                  {src.error && <p role="alert" className="mt-1 text-destructive">{src.error}</p>}
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-muted-foreground">EU calls are generally open to organisations in Germany and other EU Member States; U.S. federal grants are mostly limited to U.S. applicants. Mission tags are inferred from official text, and eligibility must always be checked on the official page. USD amounts are not converted to EUR.</p>
+            {(sources.data?.error || live.data?.error) && <p role="alert" className="text-sm text-destructive">{live.data?.error ?? sources.data?.error}</p>}
             {opened.length > 0 && <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-verified/40 bg-verified-soft p-3 text-verified-foreground"><Bell className="h-4 w-4" /><span className="text-sm font-semibold">{opened.length} watched opportunit{opened.length === 1 ? "y is" : "ies are"} now open</span><Button size="sm" variant="outline" onClick={() => { setView("reminders"); setQ(""); setF({ ...DEFAULT_FILTERS, profile: f.profile }); }}>View reminders</Button></div>}
             {demoCount > 0 && <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={showDemo} onCheckedChange={(v) => setShowDemo(v === true)} />Include fictional demos ({demoCount})</label>}
           </section>
@@ -171,7 +235,7 @@ export function Dashboard() {
               {activeFilters > 0 && <Button variant="ghost" size="sm" onClick={() => setF({ ...DEFAULT_FILTERS, profile: f.profile })}><X className="h-4 w-4" /> Reset</Button>}
               <div className="ml-auto flex flex-wrap gap-2">
                 <select value={sort} onChange={(e) => setSort(e.target.value)} className={selectCls} aria-label="Sort">
-                  <option value="score">Best match</option><option value="amount">Largest amount</option><option value="name">Name A–Z</option>
+                  <option value="score">Best match</option><option value="deadline">Deadline soonest</option><option value="amount">Largest amount</option><option value="name">Name A–Z</option>
                 </select>
                 <Button variant="outline" size="sm" className="h-9" onClick={() => fileRef.current?.click()}><Upload className="h-4 w-4" /> Import CSV</Button>
                 <input ref={fileRef} type="file" accept=".csv" hidden onChange={onFile} />
@@ -198,7 +262,7 @@ export function Dashboard() {
                   </div>
                   <div className="grid gap-1"><span className="text-xs font-semibold text-muted-foreground">Data source</span>
                     <select className={selectCls} value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })}>
-                      <option value="All">All sources</option><option value="official">Official · Grants.gov</option><option value="verified">Verified by you</option><option value="user">User-added (unverified)</option><option value="demo">Fictional demo</option>
+                      <option value="All">All sources</option><option value="official">All official sources</option><option value="eu-portal">Official · EU portal</option><option value="grants.gov">Official · Grants.gov</option><option value="verified">Verified by you</option><option value="user">User-added (unverified)</option><option value="demo">Fictional demo</option>
                     </select>
                   </div>
                 </div>
@@ -206,11 +270,14 @@ export function Dashboard() {
             </CollapsibleContent>
           </Collapsible>
 
-          <h2 className="font-display text-lg font-semibold">{results.length} opportunit{results.length === 1 ? "y" : "ies"}</h2>
+          <div>
+            <h2 className="font-display text-lg font-semibold">{results.length} opportunit{results.length === 1 ? "y" : "ies"}{live.isFetching && officialWanted ? <span className="ml-2 text-sm font-normal text-muted-foreground">Searching official databases…</span> : null}</h2>
+            {officialWanted && liveTotal > liveGrants.length && <p className="text-xs text-muted-foreground">Showing the best {liveGrants.length} of {liveTotal.toLocaleString()} official matches. Narrow your search or filters to see others.</p>}
+          </div>
           {view === "reminders" && <p className="text-sm text-muted-foreground">Dashboard alerts appear when a watched opportunity is confirmed Open on refresh. Calendar files include a reminder one day before the published or estimated opening; import them into your calendar. Forecast dates can change, and downloaded events do not update automatically.</p>}
 
           {results.length === 0 ? (
-            <div className="rounded-xl border border-dashed p-12 text-center text-muted-foreground">No matching opportunities. Adjust filters or add a grant.</div>
+            <div className="rounded-xl border border-dashed p-12 text-center text-muted-foreground">{live.isLoading && officialWanted ? "Searching official databases…" : "No matching opportunities. Adjust filters or add a grant."}</div>
           ) : view === "pipeline" ? (
             <Pipeline grants={results} store={store} profile={f.profile} onOpen={setDetailId} />
           ) : view === "compare" ? (
@@ -222,7 +289,7 @@ export function Dashboard() {
           )}
 
           <p className="text-xs text-muted-foreground">
-            Saves and watches are local to this browser; official funding is refreshed daily. Scores are heuristic estimates, not eligibility decisions. CSV columns: name, funder, region, missions (separated by |), type, amount (EUR), status; optional deadline, opening, eligibility, url.
+            Saves and watches are local to this browser; official funding is refreshed every 4 hours. Scores are heuristic estimates, not eligibility decisions. CSV columns: name, funder, region, missions (separated by |), type, amount (EUR), status; optional deadline, opening, eligibility, url.
           </p>
         </div>
       </main>
@@ -254,7 +321,7 @@ function Pipeline({ grants, store, profile, onOpen }: { grants: Grant[]; store: 
             <div className="space-y-2">
               {items.map((g) => (
                 <button key={g.id} onClick={() => onOpen(g.id)} className={cn("w-full rounded-lg border bg-card p-3 text-left shadow-card hover:border-primary/40", g.source === "demo" && "border-dashed")}>
-                  <SourceBadge source={g.source} />
+                  <SourceBadge source={g.source} id={g.id} />
                   <p className="mt-2 text-sm font-semibold leading-snug">{g.name}</p>
                   <p className="text-xs text-muted-foreground">{fundingAmount(g)} · fit {scoreGrant(g, profile).total}</p>
                 </button>
@@ -271,7 +338,7 @@ function Pipeline({ grants, store, profile, onOpen }: { grants: Grant[]; store: 
 function Compare({ grants, profile, onOpen, onRemove }: { grants: Grant[]; profile: string; onOpen: (id: string) => void; onRemove: (id: string) => void }) {
   const rows: [string, (g: Grant) => React.ReactNode][] = [
     ["Fit score", (g) => <ScoreRing value={scoreGrant(g, profile).total} size={52} />],
-    ["Data source", (g) => <SourceBadge source={g.source} />],
+    ["Data source", (g) => <SourceBadge source={g.source} id={g.id} />],
     ["Funder", (g) => g.funder], ["Amount", (g) => fundingAmount(g)], ["Region", (g) => g.region],
     ["Type", (g) => g.type], ["Status", (g) => g.status], ["Deadline", (g) => g.deadline],
     ["Opening", (g) => g.opensOn || "Not announced"],

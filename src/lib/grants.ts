@@ -35,12 +35,14 @@ export interface Grant {
   url: string;
   eligibility: string;
   source: Source;
-  currency?: "EUR" | "USD";
-  amountKnown?: boolean;
-  opensOn?: string;
-  openingEstimated?: boolean;
-  fetchedAt?: string;
-  description?: string;
+  currency?: "EUR" | "USD" | undefined;
+  amountKnown?: boolean | undefined;
+  opensOn?: string | undefined;
+  openingEstimated?: boolean | undefined;
+  fetchedAt?: string | undefined;
+  description?: string | undefined;
+  /** Funding programme, e.g. "Erasmus+" or "Horizon Europe". */
+  programme?: string | undefined;
 }
 
 const raw: [string, string, string, string, string, number, string][] = [

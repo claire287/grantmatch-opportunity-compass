@@ -1,0 +1,25 @@
+name: Refresh live funding
+
+on:
+  schedule:
+    # Every 4 hours (UTC). GitHub may start scheduled runs a few minutes late.
+    - cron: "17 */4 * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: refresh-funding
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Pull official sources into Supabase
+        run: bun run refresh
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

@@ -1,0 +1,133 @@
+// Pulls every connected official source into the `opportunities` table.
+// Run by the scheduled GitHub Action every 4 hours (scripts/refresh-funding.ts) and by POST /api/public/refresh-funding.
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
+import type { Grant } from "./grants";
+import { fetchEuGrants } from "./sources/eu-portal";
+import { fetchGrantsGovDetail, grantsGovChangeKey, grantsGovListing, searchAllGrantsGov } from "./sources/grants-gov";
+import { fromRow, toRow, type OpportunityRow, type SourceId } from "./opportunities";
+
+type Admin = SupabaseClient<Database>;
+export interface SourceResult { source: SourceId; ok: boolean; count: number; skipped?: boolean; detailsFetched?: number; error?: string }
+export interface RefreshOptions {
+  /** Skip a source refreshed more recently than this. Default 0 (always refresh). */
+  minIntervalMinutes?: number;
+  /** How many Grants.gov listings to read in full per run; the rest are filled in on later runs. */
+  grantsGovDetailLimit?: number;
+  sources?: SourceId[];
+  log?: (message: string) => void;
+}
+
+const DETAIL_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const REMOVE_AFTER_DAYS = 30;
+
+async function upsertRows(admin: Admin, rows: OpportunityRow[]) {
+  for (let i = 0; i < rows.length; i += 500) {
+    const { error } = await admin.from("opportunities").upsert(rows.slice(i, i + 500), { onConflict: "id" });
+    if (error) throw new Error(`Could not save opportunities: ${error.message}`);
+  }
+}
+
+async function existingRows(admin: Admin, source: SourceId): Promise<Map<string, OpportunityRow>> {
+  const out = new Map<string, OpportunityRow>();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await admin.from("opportunities").select("*").eq("source", source).range(from, from + 999);
+    if (error) throw new Error(`Could not read existing opportunities: ${error.message}`);
+    for (const row of data ?? []) out.set(row.id, row as unknown as OpportunityRow);
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+
+/** Recomputes date-driven status on a stored record without refetching it. */
+export function refreshStatus(g: Grant, today: string): Grant {
+  const deadline = /^\d{4}-\d{2}-\d{2}$/.test(g.deadline) ? g.deadline : undefined;
+  if (deadline && deadline < today) return { ...g, status: "Closed" };
+  if (g.status === "Upcoming" && !g.openingEstimated && g.opensOn && g.opensOn <= today) return { ...g, status: "Open" };
+  return g;
+}
+
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) { const i = next++; out[i] = await fn(items[i] as T); }
+  }));
+  return out;
+}
+
+async function refreshGrantsGov(admin: Admin, seenAt: string, detailLimit: number, log: (m: string) => void) {
+  const today = seenAt.slice(0, 10);
+  const hits = await searchAllGrantsGov();
+  log(`Grants.gov: ${hits.length} posted/forecasted listings`);
+  const existing = await existingRows(admin, "grants.gov");
+  const rows: OpportunityRow[] = [];
+  const needDetail: typeof hits = [];
+
+  for (const hit of hits) {
+    const key = grantsGovChangeKey(hit);
+    const prev = existing.get(`gov-${hit.id}`);
+    const fresh = prev?.detail_fetched_at && prev.change_key === key && Date.now() - Date.parse(prev.detail_fetched_at) < DETAIL_MAX_AGE_MS;
+    if (prev && fresh) rows.push(toRow(refreshStatus(fromRow(prev), today), "grants.gov", { changeKey: key, detailFetchedAt: prev.detail_fetched_at, seenAt }));
+    else needDetail.push(hit);
+  }
+
+  // Cap per run keeps each refresh short; remaining listings are read in full on the following runs.
+  const queue = needDetail.slice(0, detailLimit);
+  const deferred = needDetail.slice(detailLimit);
+  let fetched = 0;
+  const detailed = await mapLimit(queue, 6, async (hit) => {
+    try { const g = await fetchGrantsGovDetail(hit, seenAt); fetched++; return toRow(g, "grants.gov", { changeKey: grantsGovChangeKey(hit), detailFetchedAt: seenAt, seenAt }); }
+    catch { return null; }
+  });
+  rows.push(...detailed.filter((r): r is OpportunityRow => !!r));
+  for (const hit of [...deferred, ...queue.filter((_, i) => !detailed[i])]) {
+    const prev = existing.get(`gov-${hit.id}`);
+    // Keep earlier details if we have them; the stale change key makes the next run re-read this listing.
+    const g = prev?.detail_fetched_at ? refreshStatus(fromRow(prev), today) : grantsGovListing(hit, seenAt);
+    rows.push(toRow(g, "grants.gov", { changeKey: prev?.change_key ?? null, detailFetchedAt: prev?.detail_fetched_at ?? null, seenAt }));
+  }
+  log(`Grants.gov: read ${fetched} listings in full, ${deferred.length} queued for later runs`);
+  await upsertRows(admin, rows);
+  return { count: rows.length, detailsFetched: fetched };
+}
+
+async function refreshEu(admin: Admin, seenAt: string, log: (m: string) => void) {
+  const grants = await fetchEuGrants(seenAt);
+  log(`EU portal: ${grants.length} open and forthcoming calls`);
+  await upsertRows(admin, grants.map((g) => toRow(g, "eu-portal", { detailFetchedAt: seenAt, seenAt })));
+  return { count: grants.length };
+}
+
+async function tidy(admin: Admin, source: SourceId, seenAt: string) {
+  const today = seenAt.slice(0, 10);
+  // Listings no longer returned by the source have closed or been withdrawn.
+  await admin.from("opportunities").update({ status: "Closed" }).eq("source", source).lt("last_seen_at", seenAt).neq("status", "Closed");
+  await admin.from("opportunities").update({ status: "Closed" }).eq("source", source).lt("deadline", today).neq("status", "Closed");
+  const cutoff = new Date(Date.parse(seenAt) - REMOVE_AFTER_DAYS * 86400000).toISOString();
+  await admin.from("opportunities").delete().eq("source", source).lt("last_seen_at", cutoff);
+}
+
+export async function refreshAllSources(admin: Admin, options: RefreshOptions = {}): Promise<SourceResult[]> {
+  const log = options.log ?? (() => {});
+  const sources = options.sources ?? (["eu-portal", "grants.gov"] as SourceId[]);
+  const results: SourceResult[] = [];
+  for (const source of sources) {
+    const { data: acquired, error: leaseError } = await admin.rpc("acquire_source_refresh", { source_name: source, min_interval_minutes: options.minIntervalMinutes ?? 0 });
+    if (leaseError) { results.push({ source, ok: false, count: 0, error: `Could not start refresh: ${leaseError.message}` }); continue; }
+    if (!acquired) { log(`${source}: skipped (refreshed recently or already running)`); results.push({ source, ok: true, count: 0, skipped: true }); continue; }
+    const seenAt = new Date().toISOString();
+    try {
+      const r = source === "eu-portal" ? await refreshEu(admin, seenAt, log) : await refreshGrantsGov(admin, seenAt, options.grantsGovDetailLimit ?? 400, log);
+      await tidy(admin, source, seenAt);
+      await admin.from("source_status").update({ refreshed_at: seenAt, item_count: r.count, last_error: null, lease_until: null }).eq("source", source);
+      results.push({ source, ok: true, ...r });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unknown error";
+      log(`${source}: FAILED — ${message}`);
+      await admin.from("source_status").update({ last_error: `Refresh failed: ${message}. Earlier results are still shown.`, lease_until: null }).eq("source", source);
+      results.push({ source, ok: false, count: 0, error: message });
+    }
+  }
+  return results;
+}
