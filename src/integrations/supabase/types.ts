@@ -14,27 +14,109 @@ export type Database = {
   }
   public: {
     Tables: {
-      funding_cache: {
+      opportunities: {
         Row: {
-          grants: Json
-          last_error: string | null
-          lease_until: string | null
-          refreshed_at: string | null
+          id: string
           source: string
+          name: string
+          funder: string
+          programme: string | null
+          region: string
+          missions: string[]
+          type: string
+          amount: number
+          amount_known: boolean
+          currency: string
+          status: string
+          opens_on: string | null
+          opening_estimated: boolean
+          deadline: string | null
+          url: string
+          eligibility: string
+          description: string
+          change_key: string | null
+          detail_fetched_at: string | null
+          first_seen_at: string
+          last_seen_at: string
+          updated_at: string
+          fts: unknown
         }
         Insert: {
-          grants?: Json
-          last_error?: string | null
-          lease_until?: string | null
-          refreshed_at?: string | null
+          id: string
           source: string
+          name: string
+          funder: string
+          programme?: string | null
+          region: string
+          missions?: string[]
+          type: string
+          amount?: number
+          amount_known?: boolean
+          currency: string
+          status: string
+          opens_on?: string | null
+          opening_estimated?: boolean
+          deadline?: string | null
+          url: string
+          eligibility?: string
+          description?: string
+          change_key?: string | null
+          detail_fetched_at?: string | null
+          first_seen_at?: string
+          last_seen_at?: string
+          updated_at?: string
         }
         Update: {
-          grants?: Json
+          id?: string
+          source?: string
+          name?: string
+          funder?: string
+          programme?: string | null
+          region?: string
+          missions?: string[]
+          type?: string
+          amount?: number
+          amount_known?: boolean
+          currency?: string
+          status?: string
+          opens_on?: string | null
+          opening_estimated?: boolean
+          deadline?: string | null
+          url?: string
+          eligibility?: string
+          description?: string
+          change_key?: string | null
+          detail_fetched_at?: string | null
+          first_seen_at?: string
+          last_seen_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      source_status: {
+        Row: {
+          source: string
+          label: string
+          refreshed_at: string | null
+          item_count: number
+          last_error: string | null
+          lease_until: string | null
+        }
+        Insert: {
+          source: string
+          label: string
+          refreshed_at?: string | null
+          item_count?: number
           last_error?: string | null
           lease_until?: string | null
-          refreshed_at?: string | null
+        }
+        Update: {
           source?: string
+          label?: string
+          refreshed_at?: string | null
+          item_count?: number
+          last_error?: string | null
+          lease_until?: string | null
         }
         Relationships: []
       }
@@ -43,7 +125,25 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      acquire_funding_refresh: { Args: never; Returns: boolean }
+      acquire_source_refresh: {
+        Args: { source_name: string; min_interval_minutes?: number }
+        Returns: boolean
+      }
+      prefix_tsquery: { Args: { q: string }; Returns: unknown }
+      search_opportunities: {
+        Args: {
+          q?: string
+          regions?: string[] | null
+          missions?: string[] | null
+          types?: string[] | null
+          statuses?: string[] | null
+          sources?: string[] | null
+          min_eur?: number
+          prefer_missions?: string[]
+          max_rows?: number
+        }
+        Returns: Json
+      }
     }
     Enums: {
       [_ in never]: never

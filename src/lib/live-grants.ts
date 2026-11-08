@@ -1,8 +1,8 @@
 import type { Grant } from "./grants";
 
-export const REFRESH_MS = 24 * 60 * 60 * 1000;
-export interface FundingSnapshot { grants: Grant[]; refreshedAt: string | null; error: string | null }
-export interface OfficialHit { id: string; title: string; agency: string; oppStatus: string; openDate?: string; closeDate?: string }
+/** Official sources are refreshed by the scheduled job every 4 hours. */
+export const REFRESH_MS = 4 * 60 * 60 * 1000;
+export interface OfficialHit { id: string; title: string; agency?: string; agencyName?: string; agencyCode?: string; number?: string; oppStatus: string; openDate?: string; closeDate?: string }
 type OfficialDetail = { synopsis?: Record<string, unknown>; forecast?: Record<string, unknown> };
 
 export function plainText(value: unknown): string {
@@ -18,6 +18,22 @@ export function officialDate(value: unknown): string | undefined {
   return date;
 }
 
+const MISSION_PATTERNS: [string, RegExp][] = [
+  ["Refugee Support", /refugee|displaced|asylum|migra(nt|tion)|third[- ]country national|newcomer|resettle/],
+  ["Education", /educat|learning|school|college|universit|higher ed|student|teach|curricul|scholarship/],
+  ["Digital Literacy", /digital skill|digital literacy|computer literacy|digital inclusion|e-?skills|digital competenc/],
+  ["Workforce Development", /workforce|employ|job training|vocational|apprentic|upskill|reskill|labou?r market|career/],
+  ["Women’s Empowerment", /\bwomen\b|\bgirls?\b|gender|female/],
+  ["AI & Technology", /artificial intelligence|\bai\b|machine learning|technolog|digital transformation/],
+  ["Economic Inclusion", /economic inclusion|economic empowerment|social inclusion|poverty|livelihood|entrepreneur/],
+];
+
+/** Mission tags are keyword-inferred from official text; they are hints, not eligibility criteria. */
+export function inferMissions(text: string): string[] {
+  const t = text.toLowerCase();
+  return MISSION_PATTERNS.filter(([, re]) => re.test(t)).map(([tag]) => tag);
+}
+
 export function mapOfficialGrant(hit: OfficialHit, detail: OfficialDetail, fetchedAt: string): Grant {
   const forecast = hit.oppStatus === "forecasted";
   const info = (forecast ? detail.forecast : detail.synopsis) ?? {};
@@ -25,21 +41,13 @@ export function mapOfficialGrant(hit: OfficialHit, detail: OfficialDetail, fetch
   const opensOn = forecast ? officialDate(info.estSynopsisPostingDateStr) : officialDate(info.postingDateStr) ?? officialDate(hit.openDate);
   const deadline = (forecast ? officialDate(info.estApplicationResponseDateStr) : officialDate(info.responseDateStr) ?? officialDate(hit.closeDate)) ?? "Not announced";
   const description = plainText(info.synopsisDesc ?? info.forecastDesc);
-  const text = `${hit.title} ${description}`.toLowerCase();
-  const tags: [string, RegExp][] = [
-    ["Refugee Support", /refugee|displaced|asylum/], ["Education", /educat|learning|school|college/],
-    ["Digital Literacy", /digital skills|digital literacy|computer literacy/],
-    ["Workforce Development", /workforce|employment|job training|vocational/],
-    ["Women’s Empowerment", /women|girls/], ["AI & Technology", /artificial intelligence|technology|\bai\b/],
-    ["Economic Inclusion", /economic inclusion|economic empowerment/],
-  ];
   const rawAmount = info.awardCeiling;
   const amountKnown = rawAmount !== undefined && rawAmount !== null && rawAmount !== "" && Number.isFinite(Number(rawAmount));
   const today = fetchedAt.slice(0, 10);
   const status = forecast ? "Upcoming" : deadline !== "Not announced" && deadline < today ? "Closed" : opensOn && opensOn > today ? "Upcoming" : "Open";
   return {
-    id: `gov-${hit.id}`, name: plainText(hit.title), funder: plainText(hit.agency), region: "North America",
-    missions: tags.filter(([, re]) => re.test(text)).map(([tag]) => tag), type: "Government",
+    id: `gov-${hit.id}`, name: plainText(hit.title), funder: plainText(hit.agency ?? hit.agencyName ?? hit.agencyCode) || "U.S. federal agency", region: "North America",
+    missions: inferMissions(`${hit.title} ${description}`), type: "Government",
     amount: amountKnown ? Number(rawAmount) : 0, amountKnown, currency: "USD", status, deadline,
     url: `https://www.grants.gov/search-results-detail/${encodeURIComponent(hit.id)}`,
     eligibility: plainText(info.applicantEligibilityDesc) || "See official notice for applicant and geographic eligibility.",

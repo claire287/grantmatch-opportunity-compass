@@ -1,4 +1,5 @@
-- [ ] Connect official open and forecast funding data with honest coverage and refresh timestamps.
+- [x] Connect official open and forecast funding data with honest coverage and refresh timestamps (EU Funding & Tenders Portal + Grants.gov, every 4 hours).
 - [ ] Add watched-opening dashboard alerts and calendar exports.
 - [ ] Preserve and explain fit weights; test data mapping and reminders.
 - [ ] Verify live discovery and reminder flow on desktop and mobile.
+- [ ] Add more sources: German federal programmes (Förderdatenbank has no public API yet), foundation databases.

@@ -1,12 +1,32 @@
 import { createServerFn } from "@tanstack/react-start";
-import { REFRESH_MS } from "./live-grants";
+import { z } from "zod";
 
-export const getOfficialFunding = createServerFn({ method: "GET" }).handler(async () => {
-  const { readFunding, refreshFunding } = await import("./live-grants.server");
-  const snapshot = await readFunding();
-  if (!snapshot.refreshedAt || Date.now() - Date.parse(snapshot.refreshedAt) >= REFRESH_MS) {
-    try { await refreshFunding(); return await readFunding(); }
-    catch { return { ...snapshot, error: "Official funding is temporarily unavailable. Your saved grants are unchanged." }; }
-  }
-  return snapshot;
+const list = z.array(z.string().max(80)).max(20).optional();
+const searchInput = z.object({
+  q: z.string().max(200).optional(),
+  regions: list, missions: list, types: list, statuses: list,
+  sources: z.array(z.enum(["grants.gov", "eu-portal"])).max(2).optional(),
+  minEur: z.number().min(0).max(1e10).optional(),
+  preferMissions: list,
+  limit: z.number().int().min(1).max(500).optional(),
+});
+export type FundingSearchInput = z.infer<typeof searchInput>;
+
+export const searchOfficialFunding = createServerFn({ method: "GET" })
+  .inputValidator((input: FundingSearchInput) => searchInput.parse(input))
+  .handler(async ({ data }) => {
+    const { searchFunding } = await import("./live-grants.server");
+    return searchFunding(data);
+  });
+
+export const getOfficialFundingByIds = createServerFn({ method: "GET" })
+  .inputValidator((input: { ids: string[] }) => z.object({ ids: z.array(z.string().max(200)).max(500) }).parse(input))
+  .handler(async ({ data }) => {
+    const { fundingByIds } = await import("./live-grants.server");
+    return fundingByIds(data.ids);
+  });
+
+export const getFundingSources = createServerFn({ method: "GET" }).handler(async () => {
+  const { sourceStatuses } = await import("./live-grants.server");
+  return sourceStatuses();
 });

@@ -1,48 +1,92 @@
-# Grantmatch Opportunity Compass
+# GrantMatch Opportunity Compass
 
-Rebuild my attached GrantMatch AI HTML prototype as a polished, modern React web application.
+A grant discovery and tracking workspace for Kiron's fundraising team. People can search **live, official funding opportunities**, see a fit score against Kiron's programme profiles, save and compare grants, track applications, and set opening reminders.
 
-Preserve all existing functionality, including grant discovery, filters, matching scores, saved opportunities, application tracking, and CSV import.
+## Where the grants come from
 
-Improve the user experience with:
+| Source | What it covers | How often |
+| --- | --- | --- |
+| [EU Funding & Tenders Portal](https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/home) | All open and forthcoming EU calls: Erasmus+, Horizon Europe, AMIF (asylum & migration), ESF+, CERV, Digital Europe, Global Europe (NDICI) and more. Organisations in Germany and other EU Member States are eligible for most of these. | Every 4 hours |
+| [Grants.gov](https://www.grants.gov) | Every posted and forecasted U.S. federal grant and cooperative agreement. Mostly limited to U.S. applicants. | Every 4 hours |
 
-A modern dashboard layout and intuitive sidebar navigation
+Both are free public APIs, so there is no per-search cost. Nothing is invented: every live result links to its official page, and fictional demo grants are clearly labelled and hidden by default.
 
-A clean white, navy, and indigo color palette
+How it works:
 
-A prominent search bar and collapsible filters
+1. A scheduled GitHub Action (`.github/workflows/refresh-funding.yml`) runs `bun run refresh` every 4 hours.
+2. That script (`scripts/refresh-funding.ts` → `src/lib/refresh.server.ts`) pulls every source into the `opportunities` table in Supabase.
+3. The website searches that table in real time (full-text search across titles, funders, programmes and official summaries), with filters and profile-based ranking done in the database.
 
-Attractive grant result cards with clear compatibility scores
+Not yet covered: German federal/state programmes (the Förderdatenbank des Bundes has no public API) and private foundations.
 
-Detailed grant views with eligibility requirements and funding information
+---
 
-Responsive layouts for desktop and mobile
+## Setup (one time, about 20 minutes)
 
-Clear distinctions between demonstration data and verified grants
+You need free accounts on **Supabase** (database) and **Vercel** (hosting). Your GitHub account runs the 4-hourly refresh.
 
-Use React, TypeScript, and Tailwind CSS. Keep the application functional without requiring paid APIs or external services.
+### 1. Create the database
 
-Do not invent real funding opportunities or represent demonstration grants as verified data.
+1. Go to [supabase.com](https://supabase.com) → **New project**. Pick a region in the EU (e.g. Frankfurt) and save the database password somewhere safe.
+2. When it's ready, open **SQL Editor → New query**, paste the whole contents of [`supabase/schema.sql`](supabase/schema.sql), and click **Run**.
+3. Open **Project Settings → API Keys** (or **API**) and copy three values:
+   - **Project URL** (looks like `https://abcd1234.supabase.co`)
+   - **Publishable key** (`sb_publishable_…`, or the older `anon` key)
+   - **Secret key** (`sb_secret_…`, or the older `service_role` key). Keep this private.
 
-This project was built with [Lovable](https://lovable.dev).
+### 2. Let GitHub run the refresh
 
-**Live app**: https://grantmatch-opportunity-compass.lovable.app
+1. In this GitHub repo: **Settings → Secrets and variables → Actions → New repository secret**. Add:
+   - `SUPABASE_URL` = your Project URL
+   - `SUPABASE_SERVICE_ROLE_KEY` = your Secret key
+2. Merge the pull request into `main` (scheduled workflows only run from the default branch).
+3. Go to **Actions → Refresh live funding → Run workflow** to fill the database now instead of waiting.
+   - The first run loads all EU calls and all Grants.gov listings. Full Grants.gov details (summary, award ceiling, eligibility) are filled in 400 per run, so they're complete after the first day of scheduled runs. Run the workflow a few more times if you want them sooner.
+   - Each run's log shows how many listings each source returned.
 
-## Build with Lovable
+### 3. Put the website online
 
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/2f53ae17-c7ef-45c1-9a30-600a8e7dd8fc).
+1. Go to [vercel.com](https://vercel.com) → **Add New → Project** → import `grantmatch-opportunity-compass`. Leave the build settings as detected.
+2. Under **Environment Variables**, add (values from step 1):
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+   | Name | Value |
+   | --- | --- |
+   | `SUPABASE_URL` | Project URL |
+   | `SUPABASE_PUBLISHABLE_KEY` | Publishable key |
+   | `VITE_SUPABASE_URL` | Project URL |
+   | `VITE_SUPABASE_PUBLISHABLE_KEY` | Publishable key |
+   | `SUPABASE_SERVICE_ROLE_KEY` | Secret key |
+   | `CRON_SECRET` | Any long random string (only needed for the manual refresh endpoint) |
 
-## Development
+3. Click **Deploy**. Vercel gives you a link like `grantmatch.vercel.app`, and you can add your own domain under **Settings → Domains**.
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+### 4. Leave Lovable
+
+In Lovable, open the project's GitHub settings and **disconnect** the repository so Lovable stops syncing. You can unpublish the old `lovable.app` site once the new one is live.
+
+---
+
+## Local development
+
+Requires [Bun](https://bun.sh).
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
+bun install
+cp .env.example .env   # then fill in your Supabase values
+bun run dev            # http://localhost:8080
+bun run test           # unit tests
+bun run refresh        # pull fresh data into Supabase now (needs SUPABASE_SERVICE_ROLE_KEY)
 ```
+
+## Manual refresh endpoint
+
+`POST /api/public/refresh-funding` with header `Authorization: Bearer <CRON_SECRET>` runs a refresh from the website server. It skips any source refreshed in the last hour and reads fewer Grants.gov details per call, to stay within serverless time limits. The GitHub Action is the main scheduler.
+
+## Project layout
+
+- `src/lib/sources/` – one file per official source (fetching and mapping into the app's grant format)
+- `src/lib/refresh.server.ts` – refresh orchestration, change detection and clean-up of closed listings
+- `src/lib/live-grants.server.ts` – search and lookups used by the website
+- `src/lib/grants.ts` – fit scoring, demo data, CSV import
+- `src/components/grantmatch/` – the dashboard UI
+- `supabase/schema.sql` – database tables, search function and permissions

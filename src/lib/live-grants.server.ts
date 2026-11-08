@@ -1,69 +1,76 @@
+// Read-only access to the live funding tables, using the public (publishable/anon) key.
 import { createClient } from "@supabase/supabase-js";
-import { mapOfficialGrant, type FundingSnapshot, type OfficialHit } from "./live-grants";
-import type { Grant } from "./grants";
 import type { Database } from "@/integrations/supabase/types";
+import type { Grant } from "./grants";
+import { fromRow, type OpportunityRow, type SourceId } from "./opportunities";
 
-export async function readFunding(): Promise<FundingSnapshot> {
-  const url = process.env['SUPABASE_URL'];
-  const key = process.env['SUPABASE_PUBLISHABLE_KEY'];
-  if (!url || !key) return { grants: [], refreshedAt: null, error: "Live funding is not configured." };
-  const client = createClient<Database>(url, key, { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: (input, init) => {
-    const h = new Headers(init?.headers);
-    if (key.startsWith("sb_") && h.get("Authorization") === `Bearer ${key}`) h.delete("Authorization");
-    h.set("apikey", key); return fetch(input, { ...init, headers: h });
-  } } });
-  const { data, error } = await client.from("funding_cache").select("grants,refreshed_at,last_error").eq("source", "grants.gov").maybeSingle();
-  if (error) return { grants: [], refreshedAt: null, error: "Could not load official funding. Your saved grants are unchanged." };
-  return { grants: (data?.grants ?? []) as unknown as Grant[], refreshedAt: data?.refreshed_at ?? null, error: data?.last_error ?? null };
+export interface SearchParams {
+  q?: string | undefined;
+  regions?: string[] | undefined;
+  missions?: string[] | undefined;
+  types?: string[] | undefined;
+  statuses?: string[] | undefined;
+  sources?: SourceId[] | undefined;
+  minEur?: number | undefined;
+  preferMissions?: string[] | undefined;
+  limit?: number | undefined;
+}
+export interface SearchResult { grants: Grant[]; total: number; error: string | null }
+export interface SourceStatus { source: SourceId; label: string; refreshedAt: string | null; count: number; error: string | null }
+
+function publicClient() {
+  const url = process.env["SUPABASE_URL"] ?? process.env["VITE_SUPABASE_URL"];
+  const key = process.env["SUPABASE_PUBLISHABLE_KEY"] ?? process.env["VITE_SUPABASE_PUBLISHABLE_KEY"];
+  if (!url || !key) return null;
+  return createClient<Database>(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: (input, init) => {
+        const h = new Headers(init?.headers);
+        // New-style sb_ keys are not JWTs and must not be sent as a bearer token.
+        if (key.startsWith("sb_") && h.get("Authorization") === `Bearer ${key}`) h.delete("Authorization");
+        h.set("apikey", key);
+        return fetch(input, { ...init, headers: h });
+      },
+    },
+  });
 }
 
-async function officialRequest(path: "search2" | "fetchOpportunity", body: object) {
-  const response = await fetch(`https://api.grants.gov/v1/api/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
-  if (!response.ok) throw new Error(`Grants.gov returned ${response.status}.`);
-  const result = await response.json();
-  if (result.errorcode !== 0 || !result.data) throw new Error("Grants.gov could not provide funding data.");
-  return result.data;
-}
+const NOT_CONFIGURED = "Live funding is not configured yet. Add your Supabase settings to the environment.";
 
-export async function refreshFunding(): Promise<void> {
-  // Fixed official source only: no caller-supplied URLs or data can enter this public cache.
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { data: acquired, error } = await supabaseAdmin.rpc("acquire_funding_refresh");
-  if (error) throw new Error("Could not start the funding refresh.");
-  if (!acquired) return;
-  try {
-    const hits = new Map<string, OfficialHit>();
-    // Bounded sample, not an exhaustive database search; include both statuses independently.
-    for (const keyword of ["refugee", "education", "workforce"]) {
-      for (const status of ["forecasted", "posted"]) {
-        const result = await officialRequest("search2", { keyword, rows: 4, startRecordNum: 0, oppStatuses: status, fundingInstruments: "G|CA", sortBy: "openDate|desc" });
-        if (!Array.isArray(result.oppHits)) throw new Error("Grants.gov returned an unexpected search response.");
-        for (const hit of result.oppHits as OfficialHit[]) hits.set(String(hit.id), hit);
-      }
-    }
-    const fetchedAt = new Date().toISOString();
-    const grants: Grant[] = [];
-    const list = [...hits.values()].slice(0, 24);
-    for (let i = 0; i < list.length; i += 6) {
-      const batch = await Promise.all(list.slice(i, i + 6).map(async (hit) => mapOfficialGrant(hit, await officialRequest("fetchOpportunity", { opportunityId: Number(hit.id) }), fetchedAt)));
-      grants.push(...batch);
-    }
-    // Update watched records that have fallen outside the latest sample, with a strict cap.
-    const existing = await readFunding();
-    const missing = existing.grants.filter((g) => !grants.some((n) => n.id === g.id)).slice(0, 24);
-    for (let i = 0; i < missing.length; i += 6) {
-      const batch = await Promise.all(missing.slice(i, i + 6).map(async (g) => {
-        const detail = await officialRequest("fetchOpportunity", { opportunityId: Number(g.id.replace("gov-", "")) });
-        const posted = !!detail.synopsis;
-        return mapOfficialGrant({ id: g.id.replace("gov-", ""), title: g.name, agency: g.funder, oppStatus: posted ? "posted" : "forecasted" }, detail, fetchedAt);
-      }));
-      grants.push(...batch);
-    }
-    const write = await supabaseAdmin.from("funding_cache").update({ grants: JSON.parse(JSON.stringify(grants)), refreshed_at: fetchedAt, last_error: null, lease_until: null }).eq("source", "grants.gov");
-    if (write.error) throw new Error("Could not save official funding.");
-  } catch (error) {
-    console.error("Official funding refresh failed", error instanceof Error ? error.message : "Unknown error");
-    const write = await supabaseAdmin.from("funding_cache").update({ last_error: "Grants.gov refresh failed. Previously fetched opportunities may be out of date; check official sources.", lease_until: new Date().toISOString() }).eq("source", "grants.gov");
-    if (write.error) throw new Error("Could not record the funding refresh failure.");
+export async function searchFunding(p: SearchParams): Promise<SearchResult> {
+  const client = publicClient();
+  if (!client) return { grants: [], total: 0, error: NOT_CONFIGURED };
+  const { data, error } = await client.rpc("search_opportunities", {
+    q: (p.q ?? "").slice(0, 200), regions: p.regions ?? null, missions: p.missions ?? null, types: p.types ?? null,
+    statuses: p.statuses ?? null, sources: p.sources ?? null, min_eur: p.minEur ?? 0,
+    prefer_missions: p.preferMissions ?? [], max_rows: p.limit ?? 300,
+  });
+  if (error) {
+    console.error("Funding search failed", error.message);
+    return { grants: [], total: 0, error: "Could not search official funding right now. Your saved grants are unchanged." };
   }
+  const result = (data ?? {}) as { total?: number; rows?: OpportunityRow[] };
+  return { grants: (result.rows ?? []).map(fromRow), total: Number(result.total ?? 0), error: null };
+}
+
+/** Current versions of specific official grants (saved, watched or in the pipeline). */
+export async function fundingByIds(ids: string[]): Promise<Grant[]> {
+  const client = publicClient();
+  const wanted = [...new Set(ids)].filter((id) => /^(gov|eu)-/.test(id)).slice(0, 500);
+  if (!client || !wanted.length) return [];
+  const { data, error } = await client.from("opportunities").select("*").in("id", wanted);
+  if (error) return [];
+  return (data ?? []).map((r) => fromRow(r as unknown as OpportunityRow));
+}
+
+export async function sourceStatuses(): Promise<{ sources: SourceStatus[]; error: string | null }> {
+  const client = publicClient();
+  if (!client) return { sources: [], error: NOT_CONFIGURED };
+  const { data, error } = await client.from("source_status").select("source,label,refreshed_at,item_count,last_error").order("source");
+  if (error) return { sources: [], error: "Could not load source status." };
+  return {
+    sources: (data ?? []).map((s) => ({ source: s.source as SourceId, label: s.label, refreshedAt: s.refreshed_at, count: s.item_count, error: s.last_error })),
+    error: null,
+  };
 }

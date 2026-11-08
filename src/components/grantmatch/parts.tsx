@@ -8,15 +8,17 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { MISSIONS, REGIONS, STAGES, STATUSES, TYPES, fundingAmount, scoreGrant, type Grant, type Source } from "@/lib/grants";
 import { openingCalendar } from "@/lib/live-grants";
+import { SOURCE_LABELS, sourceOf } from "@/lib/opportunities";
 import { cn } from "@/lib/utils";
 import type { GrantStore } from "./use-grant-store";
 
-export function SourceBadge({ source, className }: { source: Source; className?: string }) {
+export function SourceBadge({ source, id, className }: { source: Source; id?: string; className?: string }) {
+  const official = id ? sourceOf({ id }) : null;
   const map = {
     demo: { icon: FlaskConical, label: "Fictional demo", cls: "bg-demo-soft text-demo-foreground border-demo/40" },
     user: { icon: UserPen, label: "User-added · unverified", cls: "bg-muted text-muted-foreground border-border" },
     verified: { icon: BadgeCheck, label: "Verified by you", cls: "bg-verified-soft text-verified-foreground border-verified/40" },
-    official: { icon: Globe, label: "Official · Grants.gov", cls: "bg-verified-soft text-verified-foreground border-verified/40" },
+    official: { icon: Globe, label: official === "eu-portal" ? "Official · EU portal" : official === "grants.gov" ? "Official · Grants.gov" : "Official source", cls: "bg-verified-soft text-verified-foreground border-verified/40" },
   }[source];
   const I = map.icon;
   return (
@@ -64,7 +66,7 @@ export function GrantCard({ g, profile, store, onOpen }: { g: Grant; profile: st
       <div className="flex items-start gap-4">
         <div className="min-w-0 flex-1">
           <div className="mb-2 flex flex-wrap items-center gap-2">
-            <SourceBadge source={g.source} />
+            <SourceBadge source={g.source} id={g.id} />
             <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", g.status === "Open" ? "bg-secondary text-secondary-foreground" : "bg-muted text-muted-foreground")}>{g.status}</span>
           </div>
           <h3 className="font-display text-base font-semibold leading-snug group-hover:text-primary">{g.name}</h3>
@@ -105,9 +107,9 @@ export function GrantDetail({ g, profile, store, onClose }: { g: Grant | null; p
         {g && s && (
           <>
             <SheetHeader className="text-left">
-              <SourceBadge source={g.source} className="w-fit" />
+              <SourceBadge source={g.source} id={g.id} className="w-fit" />
               <SheetTitle className="font-display text-xl">{g.name}</SheetTitle>
-              <SheetDescription>{g.funder}</SheetDescription>
+              <SheetDescription>{g.funder}{g.programme ? ` · ${g.programme}` : ""}</SheetDescription>
             </SheetHeader>
             {g.source === "demo" && (
               <div className="mx-4 rounded-lg border border-demo/40 bg-demo-soft p-3 text-sm text-demo-foreground">
@@ -125,7 +127,7 @@ export function GrantDetail({ g, profile, store, onClose }: { g: Grant | null; p
                   <div><dt className="text-muted-foreground">Region</dt><dd className="font-semibold">{g.region}</dd></div>
                   <div><dt className="text-muted-foreground">{g.openingEstimated ? "Expected opening" : "Opening date"}</dt><dd className="font-semibold">{g.opensOn || "Not announced"}</dd></div>
                 </dl>
-                {g.fetchedAt && <p className="mt-2 text-xs text-muted-foreground">Source checked: {new Date(g.fetchedAt).toLocaleString()}. U.S. federal funding; eligibility outside the U.S. is not implied.</p>}
+                {g.fetchedAt && <p className="mt-2 text-xs text-muted-foreground">Source checked: {new Date(g.fetchedAt).toLocaleString()}{sourceOf(g) ? ` · ${SOURCE_LABELS[sourceOf(g)!]}` : ""}. {sourceOf(g) === "grants.gov" ? "U.S. federal funding; eligibility outside the U.S. is not implied." : sourceOf(g) === "eu-portal" ? "EU funding; most calls are open to organisations in EU Member States, but each call sets its own rules." : ""}</p>}
                 {g.openingEstimated && <p className="mt-2 text-xs text-muted-foreground">Forecast dates are estimates and may change; an expected date alone does not mean applications are open.</p>}
               </section>
               {g.description && <section><h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">Official summary</h4><p className="text-sm">{g.description}</p></section>}
