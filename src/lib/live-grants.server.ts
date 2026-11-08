@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import type { Grant } from "./grants";
 import { fromRow, type OpportunityRow, type SourceId } from "./opportunities";
+import { normalizeSupabaseUrl } from "./supabase-url";
 
 export interface SearchParams {
   q?: string | undefined;
@@ -19,7 +20,7 @@ export interface SearchResult { grants: Grant[]; total: number; error: string | 
 export interface SourceStatus { source: SourceId; label: string; refreshedAt: string | null; count: number; error: string | null }
 
 function publicClient() {
-  const url = process.env["SUPABASE_URL"] ?? process.env["VITE_SUPABASE_URL"];
+  const url = normalizeSupabaseUrl(process.env["SUPABASE_URL"] ?? process.env["VITE_SUPABASE_URL"]);
   const key = process.env["SUPABASE_PUBLISHABLE_KEY"] ?? process.env["VITE_SUPABASE_PUBLISHABLE_KEY"];
   if (!url || !key) return null;
   return createClient<Database>(url, key, {

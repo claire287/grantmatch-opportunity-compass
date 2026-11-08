@@ -122,3 +122,12 @@ describe("source fetching (network stubbed)", () => {
     } finally { globalThis.fetch = real; }
   });
 });
+
+describe("Supabase URL clean-up", async () => {
+  const { normalizeSupabaseUrl } = await import("@/lib/supabase-url");
+  it("reduces pasted variants to the project address", () => {
+    for (const v of ["https://abcd.supabase.co", "https://abcd.supabase.co/", "https://abcd.supabase.co/rest/v1/", " 'abcd.supabase.co' ", "\"https://abcd.supabase.co/rest/v1\""])
+      expect(normalizeSupabaseUrl(v)).toBe("https://abcd.supabase.co");
+  });
+  it("returns nothing for empty input", () => expect(normalizeSupabaseUrl("  ")).toBeUndefined());
+});

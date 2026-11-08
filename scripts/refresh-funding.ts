@@ -4,13 +4,16 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "../src/integrations/supabase/types";
 import { refreshAllSources } from "../src/lib/refresh.server";
+import { normalizeSupabaseUrl } from "../src/lib/supabase-url";
 
-const url = process.env.SUPABASE_URL;
+const url = normalizeSupabaseUrl(process.env.SUPABASE_URL);
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
 if (!url || !key) {
   console.error("Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY.");
   process.exit(1);
 }
+// The project host is not secret; logging it makes a mistyped URL easy to spot.
+console.log(`Supabase project: ${new URL(url).host}`);
 
 const admin = createClient<Database>(url, key, {
   auth: { persistSession: false, autoRefreshToken: false },
