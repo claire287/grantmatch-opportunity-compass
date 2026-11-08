@@ -60,6 +60,9 @@ describe("fundsforNGOs listings", () => {
     expect(listingDeadline("Deadline: 4 February 2027")).toBe("2027-02-04");
     expect(listingDeadline("Application deadline – March 3, 2027.")).toBe("2027-03-03");
   });
+  it("reads the region from the place, not the funder's name", () => {
+    expect(mapFundsForNgos(item({ title: "Canada Fund for Local Initiatives – Papua New Guinea", categories: [] }), fetchedAt)!.region).toBe("Asia");
+  });
   it("tags African country calls to Africa", () => expect(mapFundsForNgos(item({ title: "Call for Proposals: Education in Mali" }), fetchedAt)!.region).toBe("Africa"));
 });
 

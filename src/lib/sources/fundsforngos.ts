@@ -8,7 +8,6 @@ import { fetchRss, writtenDate, type RssItem } from "./rss";
 
 /** Topic feeds most relevant to Kiron, plus the general latest-calls feed. Each returns the newest listings. */
 export const FUNDSFORNGOS_FEEDS = [
-  "https://www2.fundsforngos.org/feed/",
   "https://www2.fundsforngos.org/category/refugee-asylum-seekers/feed/",
   "https://www2.fundsforngos.org/category/education/feed/",
   "https://www2.fundsforngos.org/category/women/feed/",
@@ -16,6 +15,7 @@ export const FUNDSFORNGOS_FEEDS = [
   "https://www2.fundsforngos.org/category/information-technology/feed/",
   "https://www2.fundsforngos.org/category/employment-labour/feed/",
   "https://www2.fundsforngos.org/category/europe/feed/",
+  "https://www2.fundsforngos.org/feed/",
 ];
 const PAGES_PER_FEED = 3;
 
@@ -23,8 +23,9 @@ const COUNTRY_REGIONS: [RegExp, string][] = [
   [/\b(europe|eu|germany|france|italy|spain|greece|poland|ukraine|moldova|romania|bulgaria|netherlands|belgium|austria|sweden|portugal|ireland|uk|united kingdom|balkans|serbia|bosnia|albania|kosovo|north macedonia|montenegro|georgia|armenia|türkiye|turkey)\b/, "Europe"],
   [/\b(africa|nigeria|kenya|uganda|ethiopia|sudan|south sudan|somalia|ghana|senegal|mali|niger|chad|cameroon|tanzania|rwanda|burundi|drc|congo|mozambique|malawi|zambia|zimbabwe|south africa|mauritania|burkina faso|sierra leone|liberia|libya|tunisia|morocco|egypt|algeria)\b/, "Africa"],
   [/\b(middle east|jordan|lebanon|syria|iraq|yemen|palestine|gaza|west bank|iran)\b/, "Middle East"],
+  [/\b(pacific|papua new guinea|solomon islands|vanuatu|fiji|samoa|tonga|timor-leste)\b/, "Asia"],
   [/\b(asia|india|pakistan|bangladesh|afghanistan|nepal|sri lanka|myanmar|thailand|indonesia|philippines|vietnam|cambodia|malaysia|china|mongolia|central asia|kazakhstan|kyrgyzstan|tajikistan|uzbekistan)\b/, "Asia"],
-  [/\b(united states|usa|u\.s\.|canada|mexico|latin america|colombia|peru|ecuador|venezuela|brazil|guatemala|honduras|el salvador|haiti)\b/, "North America"],
+  [/\b(united states|usa|u\.s\.|mexico|latin america|colombia|peru|ecuador|venezuela|brazil|guatemala|honduras|el salvador|haiti)\b/, "North America"],
 ];
 
 /** Listings state the deadline in their text, e.g. "Deadline: 31-Aug-2027". */
@@ -48,8 +49,11 @@ export function mapFundsForNgos(item: RssItem, fetchedAt: string): Grant | null 
   // Short excerpt only; the full listing is one click away.
   const excerpt = text.replace(/deadline\s*[:\-–]?\s*[^\n.]{4,40}/i, "").replace(/\s*\[?(read more|continue reading)[^\]]*\]?.*$/i, "").trim();
   const summary = excerpt.length > 300 ? `${excerpt.slice(0, 300).replace(/\s+\S*$/, "")}…` : excerpt;
-  const where = `${title} ${item.categories.join(" ")}`.toLowerCase();
-  const region = COUNTRY_REGIONS.find(([re]) => re.test(where))?.[1] ?? "Global";
+  // The place is usually after the last dash or in brackets ("… – Papua New Guinea", "… (Mali)");
+  // reading that first avoids funder names like "Canada Fund" deciding the region.
+  const place = (/\(([^)]+)\)\s*$/.exec(title)?.[1] ?? /[–-]\s*([^–-]+)$/.exec(title)?.[1] ?? "").toLowerCase();
+  const region = COUNTRY_REGIONS.find(([re]) => re.test(place))?.[1]
+    ?? COUNTRY_REGIONS.find(([re]) => re.test(`${title} ${item.categories.join(" ")}`.toLowerCase()))?.[1] ?? "Global";
   return {
     id: `fn-${createHash("sha1").update(item.link.replace(/\/$/, "")).digest("hex").slice(0, 16)}`,
     name: title, funder: "See listing (via fundsforNGOs)",
@@ -69,6 +73,8 @@ export async function fetchFundsForNgos(fetchedAt: string, log: (m: string) => v
     let items = 0, kept = 0;
     for (let page = 1; page <= PAGES_PER_FEED; page++) {
       try {
+        // Be polite: the site blocks rapid bursts of requests.
+        await new Promise((r) => setTimeout(r, 4000));
         const list = await fetchRss(page === 1 ? feed : `${feed}?paged=${page}`);
         if (!list.length) break;
         items += list.length;
