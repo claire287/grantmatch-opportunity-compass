@@ -2,8 +2,9 @@
 import type { Grant } from "./grants";
 import { officialDate } from "./live-grants";
 
-export type SourceId = "grants.gov" | "eu-portal";
-export const SOURCE_LABELS: Record<SourceId, string> = { "grants.gov": "Grants.gov", "eu-portal": "EU Funding & Tenders Portal" };
+export type SourceId = "grants.gov" | "eu-portal" | "ai-search";
+export const SOURCE_IDS: SourceId[] = ["eu-portal", "grants.gov", "ai-search"];
+export const SOURCE_LABELS: Record<SourceId, string> = { "grants.gov": "Grants.gov", "eu-portal": "EU Funding & Tenders Portal", "ai-search": "AI web search" };
 
 export interface OpportunityRow {
   id: string;
@@ -52,4 +53,5 @@ export function fromRow(r: Partial<OpportunityRow> & Pick<OpportunityRow, "id" |
 }
 
 /** The official source a grant came from, based on its id prefix. */
-export const sourceOf = (g: Pick<Grant, "id">): SourceId | null => (g.id.startsWith("gov-") ? "grants.gov" : g.id.startsWith("eu-") ? "eu-portal" : null);
+export const sourceOf = (g: Pick<Grant, "id">): SourceId | null =>
+  g.id.startsWith("gov-") ? "grants.gov" : g.id.startsWith("eu-") ? "eu-portal" : g.id.startsWith("ai-") ? "ai-search" : null;

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BadgeCheck, FlaskConical, UserPen, Star, ArrowLeftRight, ExternalLink, Trash2, Globe, Bell, CalendarPlus } from "lucide-react";
+import { BadgeCheck, FlaskConical, Sparkles, UserPen, Star, ArrowLeftRight, ExternalLink, Trash2, Globe, Bell, CalendarPlus } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,9 @@ export function SourceBadge({ source, id, className }: { source: Source; id?: st
     demo: { icon: FlaskConical, label: "Fictional demo", cls: "bg-demo-soft text-demo-foreground border-demo/40" },
     user: { icon: UserPen, label: "User-added · unverified", cls: "bg-muted text-muted-foreground border-border" },
     verified: { icon: BadgeCheck, label: "Verified by you", cls: "bg-verified-soft text-verified-foreground border-verified/40" },
-    official: { icon: Globe, label: official === "eu-portal" ? "Official · EU portal" : official === "grants.gov" ? "Official · Grants.gov" : "Official source", cls: "bg-verified-soft text-verified-foreground border-verified/40" },
+    official: official === "ai-search"
+      ? { icon: Sparkles, label: "Found by AI search · verify", cls: "bg-muted text-foreground border-border" }
+      : { icon: Globe, label: official === "eu-portal" ? "Official · EU portal" : official === "grants.gov" ? "Official · Grants.gov" : "Official source", cls: "bg-verified-soft text-verified-foreground border-verified/40" },
   }[source];
   const I = map.icon;
   return (
@@ -97,7 +99,7 @@ export function GrantCard({ g, profile, store, onOpen }: { g: Grant; profile: st
         <ScoreRing value={s.total} />
       </div>
       <dl className="mt-4 grid grid-cols-3 gap-2 text-xs">
-        <div><dt className="text-muted-foreground">{g.source === "official" ? "Award ceiling" : "Amount"}</dt><dd className="font-semibold">{fundingAmount(g)}</dd></div>
+        <div><dt className="text-muted-foreground">{g.source === "official" && sourceOf(g) !== "ai-search" ? "Award ceiling" : "Amount"}</dt><dd className="font-semibold">{fundingAmount(g)}</dd></div>
         <div><dt className="text-muted-foreground">Region</dt><dd className="font-semibold">{g.region}</dd></div>
         <div><dt className="text-muted-foreground">{g.status === "Upcoming" ? (g.openingEstimated ? "Expected opening" : "Opens") : "Deadline"}</dt><dd className="font-semibold">{g.status === "Upcoming" ? niceDate(g.opensOn) : niceDate(g.deadline)}</dd></div>
       </dl>
@@ -142,17 +144,17 @@ export function GrantDetail({ g, profile, store, onClose }: { g: Grant | null; p
               <section>
                 <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">Funding information</h4>
                 <dl className="grid grid-cols-2 gap-3 rounded-lg bg-muted p-4 text-sm">
-                  <div><dt className="text-muted-foreground">{g.source === "official" ? "Award ceiling" : "Amount"}</dt><dd className="font-display text-lg font-semibold">{fundingAmount(g)}</dd></div>
+                  <div><dt className="text-muted-foreground">{g.source === "official" && sourceOf(g) !== "ai-search" ? "Award ceiling" : "Amount"}</dt><dd className="font-display text-lg font-semibold">{fundingAmount(g)}</dd></div>
                   <div><dt className="text-muted-foreground">Status</dt><dd className="font-semibold">{g.status}</dd></div>
                   <div><dt className="text-muted-foreground">Funding type</dt><dd className="font-semibold">{g.type}</dd></div>
                   <div><dt className="text-muted-foreground">Deadline</dt><dd className="font-semibold">{niceDate(g.deadline)}</dd></div>
                   <div><dt className="text-muted-foreground">Region</dt><dd className="font-semibold">{g.region}</dd></div>
                   <div><dt className="text-muted-foreground">{g.openingEstimated ? "Expected opening" : "Opening date"}</dt><dd className="font-semibold">{niceDate(g.opensOn)}</dd></div>
                 </dl>
-                {g.fetchedAt && <p className="mt-2 text-xs text-muted-foreground">Source checked: {new Date(g.fetchedAt).toLocaleString()}{sourceOf(g) ? ` · ${SOURCE_LABELS[sourceOf(g)!]}` : ""}. {sourceOf(g) === "grants.gov" ? "U.S. federal funding; eligibility outside the U.S. is not implied." : sourceOf(g) === "eu-portal" ? "EU funding; most calls are open to organisations in EU Member States, but each call sets its own rules." : ""}</p>}
+                {g.fetchedAt && <p className="mt-2 text-xs text-muted-foreground">Source checked: {new Date(g.fetchedAt).toLocaleString()}{sourceOf(g) ? ` · ${SOURCE_LABELS[sourceOf(g)!]}` : ""}. {sourceOf(g) === "grants.gov" ? "U.S. federal funding; eligibility outside the U.S. is not implied." : sourceOf(g) === "eu-portal" ? "EU funding; most calls are open to organisations in EU Member States, but each call sets its own rules." : sourceOf(g) === "ai-search" ? "Found by an AI web search, not an official database. The link goes to the funder's own page; confirm the deadline, amount and eligibility there before relying on them." : ""}</p>}
                 {g.openingEstimated && <p className="mt-2 text-xs text-muted-foreground">Forecast dates are estimates and may change; an expected date alone does not mean applications are open.</p>}
               </section>
-              {g.description && <section><h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">Official summary</h4><ShortText text={g.description} className="text-sm" /></section>}
+              {g.description && <section><h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">{sourceOf(g) === "ai-search" ? "Summary (from AI search)" : "Official summary"}</h4><ShortText text={g.description} className="text-sm" /></section>}
               <section>
                 <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">Eligibility requirements</h4>
                 <ShortText text={g.eligibility || "Unknown"} limit={220} className="rounded-lg border p-3 text-sm" />

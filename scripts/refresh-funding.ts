@@ -30,6 +30,9 @@ const admin = createClient<Database>(url, key, {
 const results = await refreshAllSources(admin, {
   minIntervalMinutes: Number(process.env.MIN_INTERVAL_MINUTES ?? 0),
   grantsGovDetailLimit: Number(process.env.GRANTS_GOV_DETAIL_LIMIT ?? 400),
+  anthropicApiKey: process.env.ANTHROPIC_API_KEY || undefined,
+  aiModel: process.env.AI_SEARCH_MODEL || undefined,
+  aiMinIntervalMinutes: process.env.AI_SEARCH_MIN_INTERVAL_MINUTES ? Number(process.env.AI_SEARCH_MIN_INTERVAL_MINUTES) : undefined,
   log: (m) => console.log(m),
 });
 

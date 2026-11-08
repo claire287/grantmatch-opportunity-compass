@@ -33,7 +33,7 @@ const TITLES: Record<View, [string, string]> = {
 };
 const DEFAULT_FILTERS = { profile: "all", regions: [] as string[], missions: [] as string[], type: "All", minimum: 0, status: "All", source: "All" };
 type Filters = typeof DEFAULT_FILTERS;
-const OFFICIAL_SOURCES = ["All", "official", "grants.gov", "eu-portal"];
+const OFFICIAL_SOURCES = ["All", "official", "grants.gov", "eu-portal", "ai-search"];
 
 /** What the dashboard asks the live database for. Closed calls are hidden unless "Closed" is chosen. */
 export function liveSearchInput(f: Filters, q: string): FundingSearchInput {
@@ -43,7 +43,7 @@ export function liveSearchInput(f: Filters, q: string): FundingSearchInput {
     missions: f.missions.length ? f.missions : undefined,
     types: f.type !== "All" ? [f.type] : undefined,
     statuses: f.status !== "All" ? [f.status] : ["Open", "Upcoming"],
-    sources: f.source === "grants.gov" || f.source === "eu-portal" ? [f.source] : undefined,
+    sources: f.source === "grants.gov" || f.source === "eu-portal" || f.source === "ai-search" ? [f.source] : undefined,
     minEur: f.minimum || undefined,
     preferMissions: (PROFILES[f.profile] ?? PROFILES["all"])?.missions ?? [],
   };
@@ -162,7 +162,7 @@ export function Dashboard() {
         <p className="mt-2 text-xs opacity-60">Scores reflect overlap with: {PROFILES[f.profile].missions.join(", ")}.</p>
       </div>
       <div className="mt-auto m-4 rounded-lg border border-sidebar-border p-3 text-xs opacity-80">
-        Official funding: EU Funding &amp; Tenders Portal and Grants.gov, refreshed every 4 hours. Your saves and opening watches stay in this browser.
+        Live funding: EU Funding &amp; Tenders Portal and Grants.gov every 4 hours, plus a daily AI web search for foundations and national calls. Your saves and opening watches stay in this browser.
       </div>
     </div>
   );
@@ -214,7 +214,7 @@ export function Dashboard() {
                 </li>
               ))}
             </ul>
-            <p className="text-xs text-muted-foreground">EU calls are generally open to organisations in Germany and other EU Member States; U.S. federal grants are mostly limited to U.S. applicants. Mission tags are inferred from official text, and eligibility must always be checked on the official page. USD amounts are not converted to EUR.</p>
+            <p className="text-xs text-muted-foreground">Results marked “Found by AI search” come from a daily web search of foundations and national programmes; they link to the funder’s page but details may be incomplete, so always confirm there. EU calls are generally open to organisations in Germany and other EU Member States; U.S. federal grants are mostly limited to U.S. applicants. Mission tags are inferred from official text, and eligibility must always be checked on the official page. USD amounts are not converted to EUR.</p>
             {(sources.data?.error || live.data?.error) && <p role="alert" className="text-sm text-destructive">{live.data?.error ?? sources.data?.error}</p>}
             {opened.length > 0 && <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-verified/40 bg-verified-soft p-3 text-verified-foreground"><Bell className="h-4 w-4" /><span className="text-sm font-semibold">{opened.length} watched opportunit{opened.length === 1 ? "y is" : "ies are"} now open</span><Button size="sm" variant="outline" onClick={() => { setView("reminders"); setQ(""); setF({ ...DEFAULT_FILTERS, profile: f.profile }); }}>View reminders</Button></div>}
             {demoCount > 0 && <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={showDemo} onCheckedChange={(v) => setShowDemo(v === true)} />Include fictional demos ({demoCount})</label>}
@@ -262,7 +262,7 @@ export function Dashboard() {
                   </div>
                   <div className="grid gap-1"><span className="text-xs font-semibold text-muted-foreground">Data source</span>
                     <select className={selectCls} value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })}>
-                      <option value="All">All sources</option><option value="official">All official sources</option><option value="eu-portal">Official · EU portal</option><option value="grants.gov">Official · Grants.gov</option><option value="verified">Verified by you</option><option value="user">User-added (unverified)</option><option value="demo">Fictional demo</option>
+                      <option value="All">All sources</option><option value="official">All live sources</option><option value="eu-portal">Official · EU portal</option><option value="grants.gov">Official · Grants.gov</option><option value="ai-search">Found by AI search (verify)</option><option value="verified">Verified by you</option><option value="user">User-added (unverified)</option><option value="demo">Fictional demo</option>
                     </select>
                   </div>
                 </div>

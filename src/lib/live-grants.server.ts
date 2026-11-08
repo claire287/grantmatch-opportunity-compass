@@ -58,7 +58,7 @@ export async function searchFunding(p: SearchParams): Promise<SearchResult> {
 /** Current versions of specific official grants (saved, watched or in the pipeline). */
 export async function fundingByIds(ids: string[]): Promise<Grant[]> {
   const client = publicClient();
-  const wanted = [...new Set(ids)].filter((id) => /^(gov|eu)-/.test(id)).slice(0, 500);
+  const wanted = [...new Set(ids)].filter((id) => /^(gov|eu|ai)-/.test(id)).slice(0, 500);
   if (!client || !wanted.length) return [];
   const { data, error } = await client.from("opportunities").select("*").in("id", wanted);
   if (error) return [];

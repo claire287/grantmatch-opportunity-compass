@@ -9,7 +9,9 @@ A grant discovery and tracking workspace for Kiron's fundraising team. People ca
 | [EU Funding & Tenders Portal](https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/home) | All open and forthcoming EU calls: Erasmus+, Horizon Europe, AMIF (asylum & migration), ESF+, CERV, Digital Europe, Global Europe (NDICI) and more. Organisations in Germany and other EU Member States are eligible for most of these. | Every 4 hours |
 | [Grants.gov](https://www.grants.gov) | Every posted and forecasted U.S. federal grant and cooperative agreement. Mostly limited to U.S. applicants. | Every 4 hours |
 
-Both are free public APIs, so there is no per-search cost. Nothing is invented: every live result links to its official page, and fictional demo grants are clearly labelled and hidden by default.
+| AI web search (optional) | German, European, international and corporate foundations, Erasmus+ national agencies, national AMIF/ESF+ calls — funders without a public database. Labelled "Found by AI search · verify". | Once a day |
+
+The two official sources are free public APIs. The AI web search uses the Claude API (paid, roughly $8–12/month at once a day; see below) and only runs when an `ANTHROPIC_API_KEY` secret is set. Every AI result must link to a page on a website the search actually returned, and closed calls are dropped. Fictional demo grants are clearly labelled and hidden by default.
 
 How it works:
 
@@ -17,7 +19,7 @@ How it works:
 2. That script (`scripts/refresh-funding.ts` → `src/lib/refresh.server.ts`) pulls every source into the `opportunities` table in Supabase.
 3. The website searches that table in real time (full-text search across titles, funders, programmes and official summaries), with filters and profile-based ranking done in the database.
 
-Not yet covered: German federal/state programmes (the Förderdatenbank des Bundes has no public API) and private foundations.
+Each refresh also prints a relevance report (top matches per profile and which words triggered each mission tag) in the GitHub Actions log.
 
 ---
 
@@ -59,6 +61,15 @@ You need free accounts on **Supabase** (database) and **Vercel** (hosting). Your
    | `CRON_SECRET` | Any long random string (only needed for the manual refresh endpoint) |
 
 3. Click **Deploy**. Vercel gives you a link like `grantmatch.vercel.app`, and you can add your own domain under **Settings → Domains**.
+
+### Optional: turn on the daily AI web search
+
+1. Create an account at [platform.claude.com](https://platform.claude.com) (the developer console, separate from claude.ai).
+2. **Billing**: add prepaid credit (e.g. $10–20). Under **Limits**, set a monthly spend limit so it can never cost more than you choose.
+3. **API Keys → Create key**, and copy it.
+4. In GitHub: **Settings → Secrets and variables → Actions → New repository secret**, name `ANTHROPIC_API_KEY`, paste the key.
+
+The next scheduled refresh picks it up. It runs ~8 themed searches once a day (about 24 web searches). Web search costs $10 per 1,000 searches plus a small amount for reading results with Claude Haiku. To stop it, delete the secret.
 
 ### 4. Leave Lovable
 

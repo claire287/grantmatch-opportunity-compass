@@ -5,7 +5,7 @@ const list = z.array(z.string().max(80)).max(20).optional();
 const searchInput = z.object({
   q: z.string().max(200).optional(),
   regions: list, missions: list, types: list, statuses: list,
-  sources: z.array(z.enum(["grants.gov", "eu-portal"])).max(2).optional(),
+  sources: z.array(z.enum(["grants.gov", "eu-portal", "ai-search"])).max(3).optional(),
   minEur: z.number().min(0).max(1e10).optional(),
   preferMissions: list,
   limit: z.number().int().min(1).max(500).optional(),

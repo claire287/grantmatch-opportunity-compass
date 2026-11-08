@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import type { Grant } from "./grants";
 import { fetchEuGrants } from "./sources/eu-portal";
+import { fetchAiGrants } from "./sources/ai-search";
 import { fetchGrantsGovDetail, grantsGovChangeKey, grantsGovListing, searchAllGrantsGov } from "./sources/grants-gov";
 import { inferMissions } from "./live-grants";
 import { fromRow, toRow, type OpportunityRow, type SourceId } from "./opportunities";
@@ -16,6 +17,11 @@ export interface RefreshOptions {
   /** How many Grants.gov listings to read in full per run; the rest are filled in on later runs. */
   grantsGovDetailLimit?: number;
   sources?: SourceId[];
+  /** Claude API key for the AI web search source; without it that source is skipped. */
+  anthropicApiKey?: string | undefined;
+  aiModel?: string | undefined;
+  /** AI search runs at most this often (it costs money per search). Default 20 hours ≈ daily. */
+  aiMinIntervalMinutes?: number | undefined;
   log?: (message: string) => void;
 }
 
@@ -103,26 +109,44 @@ async function refreshEu(admin: Admin, seenAt: string, log: (m: string) => void)
   return { count: grants.length };
 }
 
+async function refreshAi(admin: Admin, seenAt: string, options: RefreshOptions, log: (m: string) => void) {
+  const grants = await fetchAiGrants(seenAt, { apiKey: options.anthropicApiKey!, model: options.aiModel, log });
+  await upsertRows(admin, grants.map((g) => toRow(g, "ai-search", { detailFetchedAt: seenAt, seenAt })));
+  // AI results accumulate across runs, so report everything still active, not just today's finds.
+  const { count } = await admin.from("opportunities").select("id", { count: "exact", head: true }).eq("source", "ai-search").neq("status", "Closed");
+  log(`AI search: ${grants.length} opportunities found this run, ${count ?? grants.length} active in total`);
+  return { count: count ?? grants.length };
+}
+
 async function tidy(admin: Admin, source: SourceId, seenAt: string) {
   const today = seenAt.slice(0, 10);
-  // Listings no longer returned by the source have closed or been withdrawn.
-  await admin.from("opportunities").update({ status: "Closed" }).eq("source", source).lt("last_seen_at", seenAt).neq("status", "Closed");
+  // Listings no longer returned by an official source have closed or been withdrawn. AI search
+  // results vary from run to run, so for that source only deadlines and age retire a listing.
+  if (source !== "ai-search") await admin.from("opportunities").update({ status: "Closed" }).eq("source", source).lt("last_seen_at", seenAt).neq("status", "Closed");
   await admin.from("opportunities").update({ status: "Closed" }).eq("source", source).lt("deadline", today).neq("status", "Closed");
-  const cutoff = new Date(Date.parse(seenAt) - REMOVE_AFTER_DAYS * 86400000).toISOString();
+  const cutoff = new Date(Date.parse(seenAt) - (source === "ai-search" ? 21 : REMOVE_AFTER_DAYS) * 86400000).toISOString();
   await admin.from("opportunities").delete().eq("source", source).lt("last_seen_at", cutoff);
 }
 
 export async function refreshAllSources(admin: Admin, options: RefreshOptions = {}): Promise<SourceResult[]> {
   const log = options.log ?? (() => {});
-  const sources = options.sources ?? (["eu-portal", "grants.gov"] as SourceId[]);
+  const sources = options.sources ?? (["eu-portal", "grants.gov", "ai-search"] as SourceId[]);
   const results: SourceResult[] = [];
   for (const source of sources) {
-    const { data: acquired, error: leaseError } = await admin.rpc("acquire_source_refresh", { source_name: source, min_interval_minutes: options.minIntervalMinutes ?? 0 });
+    if (source === "ai-search") {
+      if (!options.anthropicApiKey) { log("ai-search: skipped (no ANTHROPIC_API_KEY set)"); continue; }
+      // Created on first use, so the database setup script doesn't need re-running.
+      await admin.from("source_status").upsert({ source, label: "AI web search (foundations & national calls)" }, { onConflict: "source", ignoreDuplicates: true });
+    }
+    const minInterval = source === "ai-search" ? options.aiMinIntervalMinutes ?? 20 * 60 : options.minIntervalMinutes ?? 0;
+    const { data: acquired, error: leaseError } = await admin.rpc("acquire_source_refresh", { source_name: source, min_interval_minutes: minInterval });
     if (leaseError) { results.push({ source, ok: false, count: 0, error: `Could not start refresh: ${leaseError.message}` }); continue; }
     if (!acquired) { log(`${source}: skipped (refreshed recently or already running)`); results.push({ source, ok: true, count: 0, skipped: true }); continue; }
     const seenAt = new Date().toISOString();
     try {
-      const r = source === "eu-portal" ? await refreshEu(admin, seenAt, log) : await refreshGrantsGov(admin, seenAt, options.grantsGovDetailLimit ?? 400, log);
+      const r = source === "eu-portal" ? await refreshEu(admin, seenAt, log)
+        : source === "ai-search" ? await refreshAi(admin, seenAt, options, log)
+        : await refreshGrantsGov(admin, seenAt, options.grantsGovDetailLimit ?? 400, log);
       await tidy(admin, source, seenAt);
       await admin.from("source_status").update({ refreshed_at: seenAt, item_count: r.count, last_error: null, lease_until: null }).eq("source", source);
       results.push({ source, ok: true, ...r });
