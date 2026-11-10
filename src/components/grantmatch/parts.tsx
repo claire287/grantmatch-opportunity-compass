@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { MISSIONS, REGIONS, STAGES, STATUSES, TYPES, fundingAmount, scoreGrant, type Grant, type Source } from "@/lib/grants";
+import { MISSIONS, REGIONS, SCORE_RULES, STAGES, STATUSES, TYPES, fundingAmount, scoreGrant, type Grant, type Source } from "@/lib/grants";
+import { APPLICANT_DESCRIPTION, ELIGIBILITY_LABELS, type EligibilityLevel } from "@/lib/eligibility";
 import { openingCalendar } from "@/lib/live-grants";
 import { SOURCE_LABELS, sourceOf } from "@/lib/opportunities";
 import { cn } from "@/lib/utils";
@@ -48,6 +49,21 @@ export function ScoreRing({ value, size = 64 }: { value: number; size?: number }
       </div>
     </div>
   );
+}
+
+const ELIG_STYLE: Record<EligibilityLevel, string> = {
+  eligible: "bg-verified-soft text-verified-foreground border-verified/40",
+  check: "bg-amber-50 text-amber-900 border-amber-300 dark:bg-amber-950 dark:text-amber-100 dark:border-amber-700",
+  ineligible: "bg-destructive/10 text-destructive border-destructive/40",
+};
+export function EligibilityBadge({ level, className }: { level: EligibilityLevel; className?: string }) {
+  return <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold", ELIG_STYLE[level], className)}>{ELIGIBILITY_LABELS[level]}</span>;
+}
+
+/** Plain-language score rules, generated from SCORE_RULES so the text always matches the maths. */
+export function scoreRulesText(): string {
+  const R = SCORE_RULES;
+  return `How the score works (out of 100): mission fit up to ${R.mission.max} (${R.mission.byOverlap[1]} for one matching mission, ${R.mission.byOverlap[2]} for two, ${R.mission.byOverlap[3]} for three or more, plus ${R.mission.inTitle} if a matching mission is in the title); eligibility for Kiron up to ${R.eligibility.max} (${R.eligibility.eligible} can apply, ${R.eligibility.check} check, ${R.eligibility.ineligible} likely can't); funding up to ${R.funding.max} (${R.funding.large} for €${R.funding.atLeast.toLocaleString("en")}+, ${R.funding.small} below, ${R.funding.unknown} when unknown or not in EUR); status up to ${R.status.max} (${R.status.open} open, ${R.status.upcoming} upcoming). Grants with no mission match are capped at ${R.noMissionCap}, and grants Kiron likely can't apply for at ${R.ineligibleCap}.`;
 }
 
 /** "2027-03-05" → "5 Mar 2027"; anything else (e.g. "Not announced") is shown as is. */
@@ -94,9 +110,11 @@ export function GrantCard({ g, profile, store, onOpen }: { g: Grant; profile: st
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <SourceBadge source={g.source} id={g.id} />
             <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", g.status === "Open" ? "bg-secondary text-secondary-foreground" : "bg-muted text-muted-foreground")}>{g.status}</span>
+            {g.source === "official" && <EligibilityBadge level={s.eligibility.level} />}
           </div>
           <h3 className="font-display text-base font-semibold leading-snug group-hover:text-primary">{g.name}</h3>
           <p className="text-sm text-muted-foreground">{g.funder}</p>
+          {g.source === "official" && s.eligibility.level !== "eligible" && <p className="mt-1 text-xs text-muted-foreground">{s.eligibility.reason}</p>}
         </div>
         <ScoreRing value={s.total} />
       </div>
@@ -158,25 +176,28 @@ export function GrantDetail({ g, profile, store, onClose }: { g: Grant | null; p
               </section>
               {g.description && <section><h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">{sourceOf(g) === "ai-search" ? "Summary (from AI search)" : sourceOf(g) === "fundsforngos" ? "Excerpt from the listing" : "Official summary"}</h4><ShortText text={g.description} className="text-sm" /></section>}
               <section>
-                <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">Eligibility requirements</h4>
+                <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">Eligibility</h4>
+                <div className="mb-2 flex flex-wrap items-start gap-2 text-sm"><EligibilityBadge level={s.eligibility.level} /><span>{s.eligibility.reason}</span></div>
                 <ShortText text={g.eligibility || "Unknown"} limit={220} className="rounded-lg border p-3 text-sm" />
-                <p className="mt-2 text-xs text-muted-foreground">Geographic and applicant eligibility must be confirmed against the official source.</p>
+                <p className="mt-2 text-xs text-muted-foreground">Checked automatically for {APPLICANT_DESCRIPTION} from the source’s rules and the listing text. Always confirm on the official page before applying.</p>
               </section>
               <section>
                 <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">Compatibility score</h4>
                 <div className="flex items-center gap-4">
                   <ScoreRing value={s.total} size={80} />
                   <div className="flex-1 space-y-2 text-sm">
-                    {[["Mission overlap", s.mission, 35], ["Geography", s.geography, 25], ["Funding size", s.amount, 15], ["Status", s.status, 10], ["Historical fit (unverified)", 0, 15]].map(([l, v, m]) => (
-                      <div key={l as string}>
-                        <div className="flex justify-between text-xs"><span>{l}</span><span className="text-muted-foreground">{v}/{m}</span></div>
-                        <div className="h-1.5 rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${((v as number) / (m as number)) * 100}%` }} /></div>
+                    {s.parts.map((p) => (
+                      <div key={p.key}>
+                        <div className="flex justify-between text-xs"><span>{p.label}</span><span className="text-muted-foreground">{p.points}/{p.max}</span></div>
+                        <div className="h-1.5 rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${(p.points / p.max) * 100}%` }} /></div>
                       </div>
                     ))}
+                    <div className="flex justify-between border-t pt-1 text-xs font-semibold"><span>Total</span><span>{s.cap ? <>{s.subtotal} → capped at {s.total}</> : s.total}/100</span></div>
+                    {s.cap && <p className="text-xs text-muted-foreground">Capped at {s.cap.limit} because {s.cap.reason}.</p>}
                   </div>
                 </div>
-                <p className="mt-3 text-xs text-muted-foreground">Matching missions: {s.overlap.join(", ") || "limited"}. Scores are heuristic estimates, not eligibility decisions.</p>
-                <p className="mt-2 text-xs text-muted-foreground">Mission fit: 55 points for 3+ matching missions (30 for one, 45 for two). Geography: Europe/Global 15, others 5. Funding: €50,000+ 10, below 5. Status: Open 10, otherwise 5. Maximum 90/100. Grants matching none of the profile’s missions are capped at 25, so they never outrank a mission match. {g.currency === "USD" || g.amountKnown === false ? "Funding size receives 0 points when the amount is unknown or not in EUR; no exchange rate is assumed." : ""} {g.source === "official" ? "Mission tags are keyword-inferred from the official title and summary, not funder eligibility criteria." : ""}</p>
+                <p className="mt-3 text-xs text-muted-foreground">Matching missions: {s.overlap.join(", ") || "none for this profile"}. Scores are estimates to help sort; they are not eligibility decisions.</p>
+                <p className="mt-2 text-xs text-muted-foreground">{scoreRulesText()} {g.currency === "USD" || g.amountKnown === false ? `This grant’s amount is unknown or not in EUR, so it gets the neutral ${SCORE_RULES.funding.unknown} funding points (no exchange rate is assumed).` : ""} {g.source === "official" ? "Mission tags are inferred from keywords in the title and summary." : ""}</p>
               </section>
               <section className="space-y-3">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Track</h4>

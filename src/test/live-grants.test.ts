@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hasOpened, mapOfficialGrant, officialDate, openingCalendar, REFRESH_MS } from "@/lib/live-grants";
-import { DEMO_GRANTS, fundingAmount, scoreGrant } from "@/lib/grants";
+import { DEMO_GRANTS, SCORE_RULES, fundingAmount, scoreGrant } from "@/lib/grants";
 
 const hit = { id: "123", title: "Education and refugee workforce", agency: "Example test agency", oppStatus: "forecasted", openDate: "01/01/2025" };
 const fetchedAt = "2026-10-29T14:00:00Z";
@@ -19,11 +19,11 @@ describe("official funding rules", () => {
   });
   it("labels official-source data separately from user verification", () => expect(forecast.source).toBe("official"));
   it("keeps unknown budgets unknown instead of zero funding", () => {
-    expect(forecast.amountKnown).toBe(false); expect(fundingAmount(forecast)).toBe("Not published"); expect(scoreGrant(forecast, "all").amount).toBe(0);
+    expect(forecast.amountKnown).toBe(false); expect(fundingAmount(forecast)).toBe("Not published"); expect(scoreGrant(forecast, "all").amount).toBe(SCORE_RULES.funding.unknown);
   });
   it("keeps USD budgets without implying a EUR conversion", () => {
     const g = mapOfficialGrant({ ...hit, oppStatus: "posted" }, { synopsis: { awardCeiling: "75000" } }, fetchedAt);
-    expect(g.currency).toBe("USD"); expect(g.amount).toBe(75000); expect(scoreGrant(g, "all").amount).toBe(0);
+    expect(g.currency).toBe("USD"); expect(g.amount).toBe(75000); expect(scoreGrant(g, "all").amount).toBe(SCORE_RULES.funding.unknown); // not treated as €75,000
   });
   it("derives closed status from official deadlines", () => {
     expect(mapOfficialGrant({ ...hit, oppStatus: "posted", closeDate: "10/28/2026" }, {}, fetchedAt).status).toBe("Closed");

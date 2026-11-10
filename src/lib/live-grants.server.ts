@@ -4,6 +4,7 @@ import type { Database } from "@/integrations/supabase/types";
 import type { Grant } from "./grants";
 import { fromRow, type OpportunityRow, type SourceId } from "./opportunities";
 import { normalizeSupabaseUrl } from "./supabase-url";
+import { assessEligibility, type EligibilityLevel } from "./eligibility";
 
 export interface SearchParams {
   q?: string | undefined;
@@ -15,6 +16,8 @@ export interface SearchParams {
   minEur?: number | undefined;
   preferMissions?: string[] | undefined;
   limit?: number | undefined;
+  /** Which eligibility levels to include ("eligible", "check", "ineligible"); all when empty. */
+  eligibility?: EligibilityLevel[] | undefined;
 }
 export interface SearchResult { grants: Grant[]; total: number; error: string | null }
 export interface SourceStatus { source: SourceId; label: string; refreshedAt: string | null; count: number; error: string | null }
@@ -42,17 +45,34 @@ const NOT_CONFIGURED = "Live funding is not configured yet. Add your Supabase se
 export async function searchFunding(p: SearchParams): Promise<SearchResult> {
   const client = publicClient();
   if (!client) return { grants: [], total: 0, error: NOT_CONFIGURED };
-  const { data, error } = await client.rpc("search_opportunities", {
+  const args = {
     q: (p.q ?? "").slice(0, 200), regions: p.regions ?? null, missions: p.missions ?? null, types: p.types ?? null,
     statuses: p.statuses ?? null, sources: p.sources ?? null, min_eur: p.minEur ?? 0,
     prefer_missions: p.preferMissions ?? [], max_rows: p.limit ?? 300,
-  });
+  };
+  const levels = p.eligibility?.length ? p.eligibility : null;
+  let { data, error } = await client.rpc("search_opportunities", { ...args, eligibility_levels: levels });
+  let filterHere = false;
+  if (error && /eligibility_levels|function|schema cache/i.test(error.message)) {
+    // Database not updated yet (supabase/schema.sql): search without the filter and apply it here.
+    ({ data, error } = await client.rpc("search_opportunities", { ...args, max_rows: 500 } as never));
+    filterHere = !!levels;
+  }
   if (error) {
     console.error("Funding search failed", error.message);
     return { grants: [], total: 0, error: "Could not search official funding right now. Your saved grants are unchanged." };
   }
   const result = (data ?? {}) as { total?: number; rows?: OpportunityRow[] };
-  return { grants: (result.rows ?? []).map(fromRow), total: Number(result.total ?? 0), error: null };
+  // Status and eligibility are recomputed with today's date and the current rules.
+  let grants = (result.rows ?? []).map(fromRow).filter((g) => !p.statuses?.length || p.statuses.includes(g.status));
+  let total = Number(result.total ?? 0);
+  if (filterHere) {
+    const before = grants.length;
+    grants = grants.filter((g) => levels!.includes(assessEligibility(g).level));
+    // Exact only when the database returned every match.
+    total = total <= before ? grants.length : Math.max(grants.length, total - (before - grants.length));
+  }
+  return { grants: grants.slice(0, p.limit ?? 300), total, error: null };
 }
 
 /** Current versions of specific official grants (saved, watched or in the pipeline). */

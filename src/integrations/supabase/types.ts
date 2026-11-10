@@ -36,6 +36,8 @@ export type Database = {
           description: string
           change_key: string | null
           detail_fetched_at: string | null
+          kiron_eligibility: string | null
+          kiron_eligibility_reason: string | null
           first_seen_at: string
           last_seen_at: string
           updated_at: string
@@ -62,6 +64,8 @@ export type Database = {
           description?: string
           change_key?: string | null
           detail_fetched_at?: string | null
+          kiron_eligibility?: string | null
+          kiron_eligibility_reason?: string | null
           first_seen_at?: string
           last_seen_at?: string
           updated_at?: string
@@ -87,6 +91,8 @@ export type Database = {
           description?: string
           change_key?: string | null
           detail_fetched_at?: string | null
+          kiron_eligibility?: string | null
+          kiron_eligibility_reason?: string | null
           first_seen_at?: string
           last_seen_at?: string
           updated_at?: string
@@ -141,6 +147,7 @@ export type Database = {
           min_eur?: number
           prefer_missions?: string[]
           max_rows?: number
+          eligibility_levels?: string[] | null
         }
         Returns: Json
       }

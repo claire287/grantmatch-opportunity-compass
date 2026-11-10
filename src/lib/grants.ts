@@ -1,3 +1,6 @@
+import { assessEligibility, type Eligibility } from "./eligibility";
+import { inferMissions } from "./live-grants";
+
 export const REGIONS = ["Europe", "North America", "Asia", "Africa", "Middle East", "Global"];
 export const MISSIONS = [
   "Refugee Support",
@@ -69,26 +72,64 @@ export const DEMO_GRANTS: Grant[] = raw.map((v, i) => ({
   source: "demo",
 }));
 
+/**
+ * Fit score out of 100. Every weight lives here; the score, the breakdown bars and the explanation
+ * text in the app all read from SCORE_RULES, so they cannot disagree.
+ */
+export const SCORE_RULES = {
+  /** Points by number of matching missions, plus a bonus when a matching mission is named in the title. */
+  mission: { max: 50, byOverlap: [0, 25, 35, 42] as const, inTitle: 8 },
+  eligibility: { max: 20, eligible: 20, check: 10, ineligible: 0 },
+  /** Unknown (or non-EUR) amounts are neutral: many EU and foundation calls don't publish a per-grant amount. */
+  funding: { max: 15, atLeast: 50000, large: 15, small: 5, unknown: 8 },
+  status: { max: 15, open: 15, upcoming: 8 },
+  /** A grant matching none of the profile's missions never scores above this. */
+  noMissionCap: 25,
+  /** A grant Kiron likely can't apply for never scores above this. */
+  ineligibleCap: 10,
+} as const;
+
+export interface ScorePart { key: "mission" | "eligibility" | "funding" | "status"; label: string; points: number; max: number }
 export interface ScoreBreakdown {
   total: number;
+  /** Sum of the parts before any cap. */
+  subtotal: number;
+  parts: ScorePart[];
+  /** Why the total is lower than the subtotal, if it is. */
+  cap: { limit: number; reason: string } | null;
+  overlap: string[];
+  /** A matching mission is named in the grant's title. */
+  inTitle: boolean;
+  eligibility: Eligibility;
+  // Kept for existing callers.
   mission: number;
-  geography: number;
   amount: number;
   status: number;
-  overlap: string[];
 }
 
 export function scoreGrant(g: Grant, profile: string): ScoreBreakdown {
-  const pm = (PROFILES[profile] ?? PROFILES.all).missions;
+  const R = SCORE_RULES;
+  const pm = (PROFILES[profile] ?? PROFILES["all"])?.missions ?? [];
   const overlap = g.missions.filter((m) => pm.includes(m));
-  // Mission fit dominates: a grant that matches none of the profile's missions can never outrank one
-  // that does, however large or open it is.
-  const mission = [0, 30, 45, 55][Math.min(3, overlap.length)] ?? 0;
-  const geography = ["Europe", "Global"].includes(g.region) ? 15 : 5;
-  const amount = g.amountKnown === false || g.currency === "USD" ? 0 : g.amount >= 50000 ? 10 : 5;
-  const status = g.status === "Open" ? 10 : 5;
-  const raw = mission + geography + amount + status;
-  return { total: overlap.length ? raw : Math.min(raw, 25), mission, geography, amount, status, overlap };
+  const eligibility = assessEligibility(g);
+  const titleMissions = inferMissions(g.name);
+  const inTitle = overlap.some((m) => titleMissions.includes(m));
+  const mission = (R.mission.byOverlap[Math.min(3, overlap.length)] ?? 0) + (inTitle ? R.mission.inTitle : 0);
+  const elig = R.eligibility[eligibility.level];
+  // No exchange rate is assumed, so only known EUR amounts are compared.
+  const amount = g.amountKnown === false || g.currency === "USD" || !(g.amount > 0) ? R.funding.unknown : g.amount >= R.funding.atLeast ? R.funding.large : R.funding.small;
+  const status = g.status === "Open" ? R.status.open : g.status === "Upcoming" ? R.status.upcoming : 0;
+  const parts: ScorePart[] = [
+    { key: "mission", label: "Mission fit", points: mission, max: R.mission.max },
+    { key: "eligibility", label: "Eligibility for Kiron", points: elig, max: R.eligibility.max },
+    { key: "funding", label: "Funding size", points: amount, max: R.funding.max },
+    { key: "status", label: "Status", points: status, max: R.status.max },
+  ];
+  const subtotal = parts.reduce((n, p) => n + p.points, 0);
+  const cap = eligibility.level === "ineligible" ? { limit: R.ineligibleCap, reason: "Kiron likely can't apply" }
+    : overlap.length === 0 ? { limit: R.noMissionCap, reason: "no mission match for this profile" } : null;
+  const total = cap ? Math.min(subtotal, cap.limit) : subtotal;
+  return { total, subtotal, parts, cap: cap && subtotal > cap.limit ? cap : null, overlap, inTitle, eligibility, mission, amount, status };
 }
 
 export function parseCSV(s: string): string[][] {

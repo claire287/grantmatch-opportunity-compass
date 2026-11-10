@@ -11,6 +11,7 @@ import { MISSIONS, PROFILES, REGIONS, STAGES, STATUSES, TYPES, fundingAmount, gr
 import { fundingSourcesQuery, officialByIdsQuery, officialSearchQuery } from "@/lib/live-grants-query";
 import { hasOpened } from "@/lib/live-grants";
 import { sourceOf } from "@/lib/opportunities";
+import { assessEligibility, type EligibilityLevel } from "@/lib/eligibility";
 import type { FundingSearchInput } from "@/lib/live-grants.functions";
 import { cn } from "@/lib/utils";
 import { useGrantStore } from "./use-grant-store";
@@ -31,7 +32,9 @@ const TITLES: Record<View, [string, string]> = {
   compare: ["Compare grants", "Side-by-side view of the grants you selected."],
   reminders: ["Opening reminders", "Watched opportunities and announced opening dates."],
 };
-const DEFAULT_FILTERS = { profile: "all", regions: [] as string[], missions: [] as string[], type: "All", minimum: 0, status: "All", source: "All" };
+// Eligibility: "possible" hides grants Kiron likely can't apply for (the default), "eligible" shows only those it can.
+const DEFAULT_FILTERS = { profile: "all", regions: [] as string[], missions: [] as string[], type: "All", minimum: 0, status: "All", source: "All", eligibility: "possible" };
+const ELIGIBILITY_FILTER: Record<string, EligibilityLevel[] | undefined> = { possible: ["eligible", "check"], eligible: ["eligible"], all: undefined };
 type Filters = typeof DEFAULT_FILTERS;
 const LIVE_SOURCE_IDS = ["grants.gov", "eu-portal", "de-bund", "fundsforngos", "ai-search"];
 const OFFICIAL_SOURCES = ["All", "official", ...LIVE_SOURCE_IDS];
@@ -45,6 +48,7 @@ export function liveSearchInput(f: Filters, q: string): FundingSearchInput {
     types: f.type !== "All" ? [f.type] : undefined,
     statuses: f.status !== "All" ? [f.status] : ["Open", "Upcoming"],
     sources: LIVE_SOURCE_IDS.includes(f.source) ? [f.source as "grants.gov"] : undefined,
+    eligibility: ELIGIBILITY_FILTER[f.eligibility],
     minEur: f.minimum || undefined,
     preferMissions: (PROFILES[f.profile] ?? PROFILES["all"])?.missions ?? [],
   };
@@ -109,13 +113,15 @@ export function Dashboard() {
         (f.type === "All" || g.type === f.type) &&
         (f.status === "All" ? view !== "discover" || g.source !== "official" || g.status !== "Closed" : g.status === f.status) &&
         sourceMatch(g) &&
+        // Only applied to live results; your own grants and saves are never hidden by it.
+        (g.source !== "official" || view !== "discover" || !ELIGIBILITY_FILTER[f.eligibility] || ELIGIBILITY_FILTER[f.eligibility]!.includes(assessEligibility(g).level)) &&
         (!f.minimum || (g.currency !== "USD" && g.amountKnown !== false && g.amount >= f.minimum)) &&
         // Live results were already text-matched on the server (including their summaries).
         (liveIds.has(g.id) || [g.name, g.funder, g.region, g.programme ?? "", ...g.missions].join(" ").toLowerCase().includes(ql)))
       .sort((a, b) => sort === "score" ? scoreGrant(b, f.profile).total - scoreGrant(a, f.profile).total : sort === "amount" ? b.amount - a.amount : sort === "deadline" ? (a.deadline || "9").localeCompare(b.deadline || "9") : a.name.localeCompare(b.name));
   }, [pool, liveIds, store.saved, store.compared, store.pipeline, store.watches, view, f, q, sort, showDemo]);
 
-  const activeFilters = f.regions.length + f.missions.length + (f.type !== "All" ? 1 : 0) + (f.status !== "All" ? 1 : 0) + (f.minimum ? 1 : 0) + (f.source !== "All" ? 1 : 0);
+  const activeFilters = f.regions.length + f.missions.length + (f.type !== "All" ? 1 : 0) + (f.status !== "All" ? 1 : 0) + (f.minimum ? 1 : 0) + (f.source !== "All" ? 1 : 0) + (f.eligibility !== DEFAULT_FILTERS.eligibility ? 1 : 0);
   const detail = pool.find((g) => g.id === detailId) ?? store.grants.find((g) => g.id === detailId) ?? null;
   const liveTotal = officialWanted ? live.data?.total ?? 0 : 0;
   const localVisible = store.grants.filter((g) => g.source !== "official" && (showDemo || g.source !== "demo")).length;
@@ -215,7 +221,7 @@ export function Dashboard() {
                 </li>
               ))}
             </ul>
-            <p className="text-xs text-muted-foreground">Results marked “via fundsforNGOs” come from a free listing of NGO calls by foundations and agencies; open the listing to find the funder’s own page and confirm details there. German federal announcements are in German. EU calls are generally open to organisations in Germany and other EU Member States; U.S. federal grants are mostly limited to U.S. applicants. Mission tags are inferred from official text, and eligibility must always be checked on the official page. USD amounts are not converted to EUR.</p>
+            <p className="text-xs text-muted-foreground">Results marked “via fundsforNGOs” come from a free listing of NGO calls by foundations and agencies; open the listing to find the funder’s own page and confirm details there. German federal announcements are in German. Each live grant is checked for whether a Germany-based nonprofit can apply; calls limited to other countries (e.g. UK- or U.S.-only), to public authorities or to individuals are hidden by default (change this under Filters → Eligibility). Mission tags are inferred from official text, and eligibility must always be checked on the official page. USD amounts are not converted to EUR.</p>
             {(sources.data?.error || live.data?.error) && <p role="alert" className="text-sm text-destructive">{live.data?.error ?? sources.data?.error}</p>}
             {opened.length > 0 && <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-verified/40 bg-verified-soft p-3 text-verified-foreground"><Bell className="h-4 w-4" /><span className="text-sm font-semibold">{opened.length} watched opportunit{opened.length === 1 ? "y is" : "ies are"} now open</span><Button size="sm" variant="outline" onClick={() => { setView("reminders"); setQ(""); setF({ ...DEFAULT_FILTERS, profile: f.profile }); }}>View reminders</Button></div>}
             {demoCount > 0 && <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={showDemo} onCheckedChange={(v) => setShowDemo(v === true)} />Include fictional demos ({demoCount})</label>}
@@ -259,6 +265,11 @@ export function Dashboard() {
                   <div className="grid gap-1"><span className="text-xs font-semibold text-muted-foreground">Minimum amount</span>
                     <select className={selectCls} value={f.minimum} onChange={(e) => setF({ ...f, minimum: Number(e.target.value) })}>
                       <option value={0}>Any</option><option value={10000}>€10,000+</option><option value={50000}>€50,000+</option><option value={100000}>€100,000+</option>
+                    </select>
+                  </div>
+                  <div className="grid gap-1"><span className="text-xs font-semibold text-muted-foreground">Eligibility for Kiron</span>
+                    <select className={selectCls} value={f.eligibility} onChange={(e) => setF({ ...f, eligibility: e.target.value })}>
+                      <option value="possible">Hide grants Kiron likely can’t apply for</option><option value="eligible">Only “Kiron can apply”</option><option value="all">Show all</option>
                     </select>
                   </div>
                   <div className="grid gap-1"><span className="text-xs font-semibold text-muted-foreground">Data source</span>

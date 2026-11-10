@@ -9,6 +9,7 @@ const searchInput = z.object({
   minEur: z.number().min(0).max(1e10).optional(),
   preferMissions: list,
   limit: z.number().int().min(1).max(500).optional(),
+  eligibility: z.array(z.enum(["eligible", "check", "ineligible"])).max(3).optional(),
 });
 export type FundingSearchInput = z.infer<typeof searchInput>;
 

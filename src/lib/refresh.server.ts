@@ -9,7 +9,7 @@ import { fetchGermanFederal } from "./sources/german-federal";
 import { fetchFundsForNgos } from "./sources/fundsforngos";
 import { fetchGrantsGovDetail, grantsGovChangeKey, grantsGovListing, searchAllGrantsGov } from "./sources/grants-gov";
 import { inferMissions } from "./live-grants";
-import { fromRow, toRow, type OpportunityRow, type SourceId } from "./opportunities";
+import { currentStatus, fromRow, toRow, type OpportunityRow, type SourceId } from "./opportunities";
 
 type Admin = SupabaseClient<Database>;
 export interface SourceResult { source: SourceId; ok: boolean; count: number; skipped?: boolean; detailsFetched?: number; error?: string }
@@ -30,9 +30,19 @@ export interface RefreshOptions {
 const DETAIL_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const REMOVE_AFTER_DAYS = 30;
 
+// Set to false if the database hasn't been updated with the eligibility columns yet.
+let eligibilityColumns = true;
+
 async function upsertRows(admin: Admin, rows: OpportunityRow[]) {
   for (let i = 0; i < rows.length; i += 500) {
-    const { error } = await admin.from("opportunities").upsert(rows.slice(i, i + 500), { onConflict: "id" });
+    let batch = rows.slice(i, i + 500);
+    if (!eligibilityColumns) batch = batch.map(({ kiron_eligibility: _e, kiron_eligibility_reason: _r, ...rest }) => rest);
+    let { error } = await admin.from("opportunities").upsert(batch, { onConflict: "id" });
+    if (error && eligibilityColumns && /kiron_eligibility/.test(error.message)) {
+      eligibilityColumns = false;
+      console.warn("Eligibility columns are missing: re-run supabase/schema.sql in the Supabase SQL Editor to enable eligibility filtering.");
+      ({ error } = await admin.from("opportunities").upsert(batch.map(({ kiron_eligibility: _e, kiron_eligibility_reason: _r, ...rest }) => rest), { onConflict: "id" }));
+    }
     if (error) throw new Error(`Could not save opportunities: ${error.message}`);
   }
 }
@@ -53,10 +63,7 @@ async function existingRows(admin: Admin, source: SourceId): Promise<Map<string,
 export const retag = (g: Grant): Grant => ({ ...g, missions: inferMissions(g.name, g.description ?? "") });
 
 export function refreshStatus(g: Grant, today: string): Grant {
-  const deadline = /^\d{4}-\d{2}-\d{2}$/.test(g.deadline) ? g.deadline : undefined;
-  if (deadline && deadline < today) return { ...g, status: "Closed" };
-  if (g.status === "Upcoming" && !g.openingEstimated && g.opensOn && g.opensOn <= today) return { ...g, status: "Open" };
-  return g;
+  return currentStatus(g, today);
 }
 
 async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {

@@ -36,7 +36,7 @@ export function mapFundsForNgos(item: RssItem, fetchedAt: string): Grant | null 
   const published = item.pubDate ? new Date(item.pubDate) : null;
   if (!deadline && (!published || Number.isNaN(published.getTime()) || Date.now() - published.getTime() > 45 * 86400000)) return null;
   // Skip roundups and articles that are not a single call ("Top 10 donors…", "How to write…").
-  if (/^(top \d+|how to|\d+ (ways|tips)|tips for|guide to)/i.test(title)) return null;
+  if (/^(top \d+|top grants|how to|\d+ (ways|tips)|tips for|guide to|explore\b|discover\b|open doors to funding|list of)/i.test(title)) return null;
 
   // Short excerpt only; the full listing is one click away.
   const excerpt = text.replace(/deadline\s*[:\-–]?\s*[^\n.]{4,40}/i, "").replace(/\s*\[?(read more|continue reading)[^\]]*\]?.*$/i, "").trim();

@@ -6,6 +6,7 @@ import { normalizeSupabaseUrl } from "../src/lib/supabase-url";
 import { fromRow, type OpportunityRow } from "../src/lib/opportunities";
 import { explainMissions } from "../src/lib/live-grants";
 import { PROFILES, scoreGrant } from "../src/lib/grants";
+import { assessEligibility } from "../src/lib/eligibility";
 
 const url = normalizeSupabaseUrl(process.env.SUPABASE_URL);
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -25,10 +26,15 @@ const grants = rows.map(fromRow);
 const tagCounts: Record<string, number> = {};
 for (const g of grants) for (const m of g.missions) tagCounts[m] = (tagCounts[m] ?? 0) + 1;
 console.log(`${grants.length} open/upcoming grants. Grants per mission tag:`, tagCounts);
+const elig: Record<string, Record<string, number>> = {};
+for (const g of grants) { const s = g.id.split("-")[0]!; const l = assessEligibility(g).level; (elig[s] ??= {})[l] = (elig[s]![l] ?? 0) + 1; }
+console.log("Eligibility for Kiron by source (gov = Grants.gov, eu = EU portal, de = German federal, fn = fundsforNGOs):", elig);
 
 for (const profile of ["all", "refugee", "digital"]) {
   console.log(`\n=== Top 20 for profile "${PROFILES[profile]?.label}" ===`);
-  const top = grants.map((g) => ({ g, s: scoreGrant(g, profile).total })).sort((a, b) => b.s - a.s).slice(0, 20);
+  // As the site shows it by default: grants Kiron likely can't apply for are hidden.
+  const top = grants.map((g) => ({ g, sc: scoreGrant(g, profile) })).filter((x) => x.sc.eligibility.level !== "ineligible")
+    .sort((a, b) => b.sc.total - a.sc.total).slice(0, 20).map(({ g, sc }) => ({ g, s: `${sc.total} ${sc.eligibility.level}` }));
   for (const { g, s } of top) {
     const why = Object.entries(explainMissions(g.name, g.description ?? "")).map(([t, w]) => `${t}: ${[...new Set(w)].slice(0, 4).join("/")}`).join(" | ");
     console.log(`${s} ${g.id.slice(0, 40)} — ${g.name.slice(0, 90)}\n     ${why || "(no tags)"}`);

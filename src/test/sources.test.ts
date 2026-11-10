@@ -36,7 +36,7 @@ describe("EU Funding & Tenders Portal mapping", () => {
     const x = mapEuResult({ metadata: { ...euOpen.metadata, descriptionByte: ["Builds digital skills. Digital literacy for teachers."] } }, fetchedAt)!;
     expect(x.missions).toContain("Digital Literacy");
   });
-  it("scores EU grants with full geography points", () => expect(scoreGrant(g, "all").geography).toBe(15));
+  it("treats EU calls as open to German organisations", () => expect(scoreGrant(g, "all").eligibility.level).toBe("eligible"));
   it("keeps unknown budgets unknown", () => {
     const x = mapEuResult({ metadata: { ...euOpen.metadata, budgetOverview: [""] } }, fetchedAt)!;
     expect(x.amountKnown).toBe(false); expect(x.amount).toBe(0);
@@ -110,6 +110,12 @@ describe("mission inference", () => {
   it("does not treat border security calls as refugee support", () => {
     expect(inferMissions("Effective management of EU external borders", "Migrants and migration flows; migration data.")).not.toContain("Refugee Support");
     expect(inferMissions("Scaling innovations in migration management")).toContain("Refugee Support");
+  });
+  it("only tags AI when it is about people, learning or skills", () => {
+    expect(inferMissions("Autonomous Drive Ambition Cities - Apply AI", "Large-scale pilots of AI for vehicles.")).not.toContain("AI & Technology");
+    expect(inferMissions("AI in learning environments", "Teachers and students using AI.")).toContain("AI & Technology");
+    expect(inferMissions("Quantum Machine Learning", "Machine learning on quantum hardware.")).not.toContain("AI & Technology");
+    expect(inferMissions("Data sharing for AI", "Supports the training and development of AI foundation models.")).not.toContain("AI & Technology");
   });
   it("only reads the opening of long summaries", () => expect(inferMissions("Grid upgrades", `${"x ".repeat(800)} refugees`)).toEqual([]));
 });

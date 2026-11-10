@@ -21,6 +21,10 @@ How it works:
 2. That script (`scripts/refresh-funding.ts` → `src/lib/refresh.server.ts`) pulls every source into the `opportunities` table in Supabase.
 3. The website searches that table in real time (full-text search across titles, funders, programmes and official summaries), with filters and profile-based ranking done in the database.
 
+Each grant is also checked for whether **a Germany-based nonprofit (Kiron) can apply** (`src/lib/eligibility.ts`): EU calls and German federal calls are open to German organisations; U.S. federal grants only when the notice says foreign organisations may apply; listings limited to another country (e.g. UK- or U.S.-only), to public authorities or to individuals are marked "Kiron likely can't apply" and hidden by default. It is a rule-based filter, so the app always says to confirm on the official page.
+
+The fit score (out of 100) is mission fit 50, eligibility 20, funding size 15 and status 15; the exact rules are in `SCORE_RULES` in `src/lib/grants.ts`, and the app's breakdown and explanation are generated from them.
+
 Each refresh also prints a relevance report (top matches per profile and which words triggered each mission tag) in the GitHub Actions log.
 
 ---

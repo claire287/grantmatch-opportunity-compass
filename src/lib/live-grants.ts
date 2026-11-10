@@ -23,7 +23,7 @@ export function officialDate(value: unknown): string | undefined {
 // "gender dimension" paragraph, and generic "technology"/"universities" wording in research calls.
 const MISSION_PATTERNS: [string, RegExp][] = [
   ["Refugee Support", /\brefugees?\b|\bdisplaced\b|\basylum\b|(?<!data |cloud |database |workload )\bmigra(nt|nts|tion)\b|third[- ]country nationals?|\bnewcomers?\b|\bresettle|geflüchtet|flüchtling|asylbewerb|asylsuchend|zugewandert|zuwanderung/],
-  ["Education", /\beducation(al)?\b|\bschools?\b|\bteach(er|ers|ing)\b|\bstudents?\b|\blearners?\b|\bcurricul|\bscholarships?\b|\badult learning\b|\blifelong learning\b|(?<!ab)bildung|hochschul|lehrkräfte|lernende|studierende|\bschul(e|en)\b/],
+  ["Education", /\beducation(al)?\b|\bschools?\b|\bteach(er|ers|ing)\b|\bstudents?\b|\blearners?\b|\bcurricul|\bscholarships?\b|\badult learning\b|\blifelong learning\b|\bonline learning\b|\blearning (gaps?|outcomes?|environments?|loss|poverty|opportunit\w+|pathways?)\b|(?<!ab)bildung|hochschul|lehrkräfte|lernende|studierende|\bschul(e|en)\b/],
   ["Digital Literacy", /digital skills?|digital literacy|computer literacy|digital inclusion|\be-?skills\b|digital competenc|media literacy|coding skills|digitale[nrms]? (kompetenz|bildung|teilhabe)|medienkompetenz/],
   ["Workforce Development", /\bworkforce\b|\bemploy(ment|ability)\b|\bunemploy|\bjob(s| training| seekers?)\b|\bvocational\b|\bapprentice|\bupskill|\breskill|labou?r market|weiterbildung|beschäftigung|arbeitsmarkt|fachkräfte|qualifizierung/],
   ["Women’s Empowerment", /\bwomen\b|\bgirls?\b|gender equality|gender-based|gender gap|\bfemale (entrepreneurs|founders|students|workers)|\bfrauen|mädchen|gleichstellung/],
@@ -45,6 +45,8 @@ const CONTEXT_EXCLUSIONS: [RegExp, string[]][] = [
   [/\b(borders?|policing|police|law enforcement|crime|criminal|smuggling|security|grenz\w*|polizei|sicherheit)\b/, ["Refugee Support"]],
 ];
 
+const AI_PEOPLE_CONTEXT = /\b(education\w*|learn(ing|ers?)|teach\w*|students?|schools?|skills?|upskill\w*|reskill\w*|literacy|training|curricul\w*|workforce|inclusion|inclusive|citizens?|refugees?|migrants?|women|youth|bildung|lernende|kompetenz\w*|weiterbildung)\b/;
+
 const clean = (text: string) => text.toLowerCase()
   // Horizon Europe's standard paragraph on gender analysis appears in almost every call.
   .replace(/integration of the gender dimension[^.]*\./g, " ");
@@ -64,6 +66,9 @@ export function explainMissions(title: string, summary = "", extra = ""): Record
     const inTitle = hits(re, t), inBody = hits(re, body), inExtra = hits(re, x);
     if (inTitle.length || inExtra.length || inBody.length >= 2) out[tag] = [...inTitle, ...inExtra, ...inBody];
   }
+  // For Kiron, "AI & Technology" means AI in learning, skills or society — not AI industry research.
+  const aiContext = `${t} ${body} ${x}`.replace(/\b(machine|deep|reinforcement|federated|quantum machine) learning\b|\b(model|ai) training\b|\btrain(ing|ed)?( and (development|deployment|evaluation))? (of )?(the |large |ai |foundation |language )*models?\b|\btraining data\b/g, " ");
+  if (out["AI & Technology"] && !AI_PEOPLE_CONTEXT.test(aiContext)) delete out["AI & Technology"];
   return out;
 }
 

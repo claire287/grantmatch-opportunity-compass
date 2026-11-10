@@ -34,6 +34,11 @@ create table if not exists public.opportunities (
   ) stored
 );
 
+-- Added November 2026: can a Germany-based nonprofit (Kiron) apply? Set by the refresh job.
+alter table public.opportunities add column if not exists kiron_eligibility text;
+alter table public.opportunities add column if not exists kiron_eligibility_reason text;
+create index if not exists opportunities_eligibility_idx on public.opportunities (kiron_eligibility);
+
 create index if not exists opportunities_fts_idx on public.opportunities using gin (fts);
 create index if not exists opportunities_missions_idx on public.opportunities using gin (missions);
 create index if not exists opportunities_source_idx on public.opportunities (source, last_seen_at);
@@ -77,6 +82,9 @@ returns tsquery language sql immutable as $$
   ) s;
 $$;
 
+-- The earlier version of the search function (without the eligibility filter) is replaced below.
+drop function if exists public.search_opportunities(text, text[], text[], text[], text[], text[], numeric, text[], integer);
+
 -- Search used by the dashboard. Returns {"total": n, "rows": [...]}.
 -- Results are ordered by text relevance, then overlap with the selected profile's missions,
 -- then Europe/Global before other regions, then nearest deadline.
@@ -89,7 +97,8 @@ create or replace function public.search_opportunities(
   sources text[] default null,
   min_eur numeric default 0,
   prefer_missions text[] default '{}',
-  max_rows integer default 300
+  max_rows integer default 300,
+  eligibility_levels text[] default null
 )
 returns jsonb language sql stable security invoker set search_path = public as $$
   with query as (
@@ -109,10 +118,14 @@ returns jsonb language sql stable security invoker set search_path = public as $
       and (statuses is null or cardinality(statuses) = 0 or o.status = any(statuses))
       and (sources is null or cardinality(sources) = 0 or o.source = any(sources))
       and (coalesce(min_eur, 0) = 0 or (o.amount_known and o.currency = 'EUR' and o.amount >= min_eur))
+      -- Rows not yet assessed count as 'check'.
+      and (eligibility_levels is null or cardinality(eligibility_levels) = 0 or coalesce(o.kiron_eligibility, 'check') = any(eligibility_levels))
+      -- Deadlines can pass between refreshes.
+      and (statuses is null or cardinality(statuses) = 0 or 'Closed' = any(statuses) or o.deadline is null or o.deadline >= current_date)
   ), page as (
     select * from matched
     order by rank desc, overlap desc,
-      case when region in ('Europe', 'Global') then 0 else 1 end,
+      case coalesce(kiron_eligibility, 'check') when 'eligible' then 0 when 'check' then 1 else 2 end,
       case status when 'Open' then 0 when 'Upcoming' then 1 else 2 end,
       deadline asc nulls last
     limit least(greatest(coalesce(max_rows, 300), 1), 500)
@@ -124,7 +137,7 @@ returns jsonb language sql stable security invoker set search_path = public as $
 $$;
 
 grant execute on function public.prefix_tsquery(text) to anon, authenticated, service_role;
-grant execute on function public.search_opportunities(text, text[], text[], text[], text[], text[], numeric, text[], integer) to anon, authenticated, service_role;
+grant execute on function public.search_opportunities(text, text[], text[], text[], text[], text[], numeric, text[], integer, text[]) to anon, authenticated, service_role;
 
 -- Prevents two refreshes of the same source from running at once.
 create or replace function public.acquire_source_refresh(source_name text, min_interval_minutes integer default 0)

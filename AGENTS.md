@@ -3,3 +3,5 @@
 - Refresh runs every 4 hours from .github/workflows/refresh-funding.yml (`bun run refresh`), writing with the service-role key. POST /api/public/refresh-funding (Bearer CRON_SECRET) is a manual trigger.
 - The website only reads via the publishable key and the `search_opportunities` RPC; search, filters and profile-based ordering run in Postgres.
 - Live records retain native currency and unknown values; never treat notice posting dates as forecast opening dates or convert currency without a supplied rate. Never present demo or user-added grants as official.
+- Fit score weights live only in SCORE_RULES (src/lib/grants.ts); the UI breakdown and explanation are generated from it. Never hardcode maxima elsewhere.
+- Eligibility for Kiron (Germany-based nonprofit) is assessed in src/lib/eligibility.ts and stored per row (kiron_eligibility) at refresh; search hides "ineligible" by default. Status is recomputed on read (currentStatus) so passed deadlines show as Closed between refreshes.
