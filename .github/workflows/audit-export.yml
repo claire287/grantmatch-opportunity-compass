@@ -3,6 +3,9 @@ name: Export data for audit
 on:
   workflow_dispatch: {}
 
+permissions:
+  contents: write
+
 jobs:
   export:
     runs-on: ubuntu-latest
@@ -15,8 +18,16 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: opportunities
-          path: audit/opportunities.json
-          retention-days: 3
+      # Temporary branch holding only the export (public grant data); deleted after review.
+      - name: Publish export to the audit-data branch
+        run: |
+          cp audit/opportunities.json /tmp/opportunities.json
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git checkout --orphan audit-data
+          git rm -rq --cached .
+          git clean -fdq -e node_modules
+          cp /tmp/opportunities.json opportunities.json
+          git add opportunities.json
+          git commit -qm "Data export for audit"
+          git push -f origin audit-data
