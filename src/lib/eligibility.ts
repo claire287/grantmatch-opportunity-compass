@@ -119,6 +119,8 @@ export function listing(g: Grant): Eligibility {
 export function assessEligibility(g: Grant): Eligibility {
   if (g.source === "demo") return { level: "check", reason: "Fictional example." };
   if (g.source === "user") return { level: "check", reason: "Added by your team. Eligibility not checked automatically." };
+  // Team uploads are judged from their own text, like listings; unclear ones stay "check".
+  if (g.source === "team") return listing(g);
   const id = g.id;
   if (id.startsWith("eu-")) return euPortal(g);
   if (id.startsWith("de-")) return germanFederal(g);

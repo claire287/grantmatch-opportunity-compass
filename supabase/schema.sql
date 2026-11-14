@@ -154,3 +154,112 @@ $$;
 
 revoke all on function public.acquire_source_refresh(text, integer) from public, anon, authenticated;
 grant execute on function public.acquire_source_refresh(text, integer) to service_role;
+
+-- ============================================================================================
+-- Team workspace (added November 2026). Only signed-in team members can read or change these.
+-- Accounts are created by an admin in Supabase → Authentication → Users ("Add user");
+-- public sign-ups should be switched off (Authentication → Sign In / Providers).
+-- ============================================================================================
+
+-- Shared settings: fit-score weights, score caps, Kiron's key terms. One row.
+create table if not exists public.team_settings (
+  id integer primary key default 1 check (id = 1),
+  weights jsonb not null default '{"mission":50,"eligibility":20,"funding":15,"status":15,"similarity":0}',
+  caps jsonb not null default '{"noMission":true,"ineligible":true}',
+  kiron_terms jsonb not null default '[]',
+  updated_at timestamptz not null default now(),
+  updated_by text
+);
+insert into public.team_settings (id) values (1) on conflict (id) do nothing;
+
+-- Matching profiles created by the team (built-in profiles live in the code).
+create table if not exists public.team_profiles (
+  id uuid primary key default gen_random_uuid(),
+  label text not null check (char_length(label) between 1 and 80),
+  missions text[] not null default '{}',
+  keywords text[] not null default '{}',
+  created_by text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- Uploaded documents: funding calls, Kiron's own materials, spreadsheets. Text is extracted in the browser.
+create table if not exists public.team_documents (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null check (kind in ('grant_call', 'kiron_material', 'spreadsheet')),
+  title text not null,
+  file_name text not null,
+  storage_path text,
+  text text not null default '',
+  created_by text,
+  created_at timestamptz not null default now()
+);
+
+-- Grants added by the team (from uploads or the form). Shown only to signed-in team members.
+create table if not exists public.team_grants (
+  id text primary key,
+  name text not null,
+  funder text not null,
+  programme text,
+  region text not null default 'Global',
+  missions text[] not null default '{}',
+  type text not null default 'Foundation',
+  amount numeric not null default 0,
+  amount_known boolean not null default false,
+  currency text not null default 'EUR',
+  status text not null default 'Open',
+  opens_on date,
+  deadline date,
+  url text not null default '',
+  eligibility text not null default '',
+  description text not null default '',
+  document_id uuid references public.team_documents (id) on delete set null,
+  created_by text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- Application helper drafts, one per grant and document type.
+create table if not exists public.team_applications (
+  id uuid primary key default gen_random_uuid(),
+  grant_id text not null,
+  grant_name text not null,
+  -- A copy of the grant's details, so a draft still opens if the listing later disappears.
+  grant_snapshot jsonb not null default '{}',
+  doc_type text not null,
+  instructions text not null default '',
+  draft text not null default '',
+  context text not null default '',
+  language text not null default 'English',
+  tone text not null default '',
+  result text not null default '',
+  status text not null default 'Drafting' check (status in ('Drafting', 'Ready', 'Submitted')),
+  created_by text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+do $$
+declare t text;
+begin
+  foreach t in array array['team_settings', 'team_profiles', 'team_documents', 'team_grants', 'team_applications'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists "Team members" on public.%I', t);
+    execute format('create policy "Team members" on public.%I for all to authenticated using (true) with check (true)', t);
+    execute format('revoke all on public.%I from anon', t);
+    execute format('grant select, insert, update, delete on public.%I to authenticated', t);
+    execute format('grant all on public.%I to service_role', t);
+  end loop;
+end $$;
+
+-- Private file storage for the original uploads.
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('team-documents', 'team-documents', false, 15728640)
+on conflict (id) do nothing;
+
+drop policy if exists "Team members read documents" on storage.objects;
+create policy "Team members read documents" on storage.objects for select to authenticated using (bucket_id = 'team-documents');
+drop policy if exists "Team members upload documents" on storage.objects;
+create policy "Team members upload documents" on storage.objects for insert to authenticated with check (bucket_id = 'team-documents');
+drop policy if exists "Team members delete documents" on storage.objects;
+create policy "Team members delete documents" on storage.objects for delete to authenticated using (bucket_id = 'team-documents');

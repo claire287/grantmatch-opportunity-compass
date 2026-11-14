@@ -1,0 +1,130 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_WEIGHTS, normalizeWeights, scoreGrant, type Grant, type MatchProfile } from "@/lib/grants";
+import { extractKeyTerms, relevantPassages } from "@/lib/kiron-terms";
+import { grantsFromRows, suggestAmount, suggestGrantFields } from "@/lib/document-import";
+import { buildPrompt, checkDraft, detectLimits, detectQuestions, requirementsChecklist, type HelperInput } from "@/lib/application-helper";
+
+const g: Grant = { id: "eu-X", name: "Digital skills for refugee learners", funder: "European Commission", region: "Europe", missions: ["Refugee Support", "Digital Literacy"], type: "Multilateral", amount: 200000, amountKnown: true, currency: "EUR", status: "Open", deadline: "2027-03-01", url: "https://ec.europa.eu/x", eligibility: "Organisations in EU Member States.", description: "Supports online learning pathways into higher education for refugees in Germany.", source: "official" };
+
+describe("adjustable weights", () => {
+  it("normalises any weights to integers adding up to 100", () => {
+    for (const w of [{ mission: 1, eligibility: 1, funding: 1, status: 0, similarity: 0 }, { mission: 70, eligibility: 70, funding: 0, status: 0, similarity: 10 }, { mission: 3, eligibility: 3, funding: 3, status: 3, similarity: 3 }]) {
+      const n = normalizeWeights(w);
+      expect(Object.values(n).reduce((a, b) => a + b, 0)).toBe(100);
+      expect(Object.values(n).every((v) => Number.isInteger(v) && v >= 0)).toBe(true);
+    }
+  });
+  it("falls back to the defaults when everything is zero", () => expect(normalizeWeights({ mission: 0, eligibility: 0, funding: 0, status: 0, similarity: 0 })).toEqual(DEFAULT_WEIGHTS));
+  it("changes the score when the team changes the weights, and the parts still add up", () => {
+    const missionOnly = scoreGrant(g, "all", { weights: { mission: 100, eligibility: 0, funding: 0, status: 0, similarity: 0 } });
+    expect(missionOnly.parts.map((p) => p.key)).toEqual(["mission"]);
+    expect(missionOnly.parts[0]!.max).toBe(100);
+    expect(missionOnly.total).toBe(missionOnly.subtotal);
+    const fundingHeavy = scoreGrant({ ...g, amount: 1000 }, "all", { weights: { mission: 10, eligibility: 10, funding: 70, status: 10, similarity: 0 } });
+    expect(fundingHeavy.parts.find((p) => p.key === "funding")!.points).toBe(Math.round(70 / 3));
+  });
+  it("can switch off the score caps", () => {
+    const off = { ...g, missions: [], name: "Grid upgrades", description: "" };
+    expect(scoreGrant(off, "all").total).toBeLessThanOrEqual(25);
+    expect(scoreGrant(off, "all", { caps: { noMission: false } }).total).toBeGreaterThan(25);
+  });
+});
+
+describe("custom profiles", () => {
+  const p: MatchProfile = { id: "team:1", label: "Higher education access", missions: ["Education"], keywords: ["higher education", "online learning", "MENA"] };
+  it("counts profile keywords found in the title or summary as matches", () => {
+    const s = scoreGrant(g, p);
+    expect(s.overlap).toEqual(expect.arrayContaining(["higher education", "online learning"]));
+    expect(s.overlap).not.toContain("MENA");
+  });
+  it("matches whole words only", () => expect(scoreGrant({ ...g, description: "menace" }, { ...p, keywords: ["MENA"] }).overlap).toEqual([]));
+  it("gives the title bonus when a keyword is in the title", () => expect(scoreGrant(g, { ...p, keywords: ["refugee learners"] }).inTitle).toBe(true));
+});
+
+describe("similarity to Kiron's documents", () => {
+  const docs = ["Kiron offers online learning and digital skills to refugees. Online learning pathways lead to higher education. Refugees in Germany and Jordan.", "Kiron's online learning platform supports refugees with digital skills and higher education access in Germany."];
+  it("extracts repeated terms and phrases, not stop words or generic grant words", () => {
+    const terms = extractKeyTerms(docs).map((t) => t.term);
+    expect(terms).toEqual(expect.arrayContaining(["online learning", "refugees", "digital skills"]));
+    expect(terms).not.toContain("the");
+    expect(terms).not.toContain("kiron");
+  });
+  it("adds similarity points only when the team gives it a weight", () => {
+    const kironTerms = extractKeyTerms(docs);
+    expect(scoreGrant(g, "all", { kironTerms }).parts.some((p) => p.key === "similarity")).toBe(false);
+    const s = scoreGrant(g, "all", { kironTerms, weights: { ...DEFAULT_WEIGHTS, similarity: 20 } });
+    expect(s.parts.find((p) => p.key === "similarity")!.points).toBeGreaterThan(0);
+    expect(s.sharedTerms).toEqual(expect.arrayContaining(["online learning"]));
+  });
+  it("finds the most relevant passages for a grant", () => {
+    const p = relevantPassages([{ title: "Strategy", text: "Our finance team handles accounting and payroll for staff members every month.\n\nKiron provides online learning for refugees and digital skills training that leads to higher education." }], g.description!, 1);
+    expect(p[0]!.text).toContain("online learning");
+  });
+});
+
+describe("reading funding calls", () => {
+  const call = `Call for Proposals 2027: Inclusive Digital Education
+Robert Bosch Stiftung
+
+The programme supports organisations that improve access to education for refugees and migrants through digital learning.
+
+Funding: grants of up to EUR 150,000 per project. Total budget € 2 million.
+
+Who can apply: non-profit organisations based in Germany.
+
+Deadline: 31 March 2027. More at https://www.bosch-stiftung.de/call.`;
+  const s = suggestGrantFields(call, "call.pdf");
+  it("suggests the title, funder, deadline and per-project amount", () => {
+    expect(s.name).toBe("Call for Proposals 2027: Inclusive Digital Education");
+    expect(s.funder).toBe("Robert Bosch Stiftung");
+    expect(s.deadline).toBe("2027-03-31");
+    expect(s.amount).toBe(150000); expect(s.amountKnown).toBe(true);
+    expect(s.url).toBe("https://www.bosch-stiftung.de/call");
+    expect(s.eligibility).toContain("based in Germany");
+    expect(s.missions).toEqual(expect.arrayContaining(["Education", "Refugee Support"]));
+  });
+  it("reads German amounts and dates", () => {
+    expect(suggestAmount("Gefördert werden Vorhaben mit bis zu 250.000 Euro.")).toEqual({ amount: 250000, currency: "EUR" });
+    expect(suggestGrantFields("Förderaufruf Bildung\nBundesministerium für Bildung\n\nEinreichungsfrist: 15.02.2027", "x.docx").deadline).toBe("2027-02-15");
+  });
+  it("says what it could not find", () => expect(suggestGrantFields("Some text without details at all here.", "notes.txt").notes.length).toBeGreaterThan(0));
+});
+
+describe("spreadsheets of grants", () => {
+  it("accepts flexible column names and only requires name and funder", () => {
+    const r = grantsFromRows([["Title", "Donor", "Deadline", "Budget", "Link", "Notes", "Owner"], ["Refugee learning fund", "Example Foundation", "30.04.2027", "€80.000", "https://example.org", "Education for refugees", "Anna"], ["", "", "", "", "", "", ""], ["No funder", "", "", "", "", "", ""]], "t");
+    expect(r.grants).toHaveLength(1);
+    expect(r.grants[0]).toMatchObject({ name: "Refugee learning fund", funder: "Example Foundation", deadline: "2027-04-30", amount: 80000, amountKnown: true, url: "https://example.org", source: "team" });
+    expect(r.grants[0]!.missions).toEqual(expect.arrayContaining(["Refugee Support", "Education"]));
+    expect(r.skipped).toEqual([{ row: 4, reason: "missing name or funder" }]);
+    expect(r.unknownColumns).toEqual(["owner"]);
+  });
+  it("explains what's missing when the columns aren't recognised", () => expect(grantsFromRows([["a", "b"], ["1", "2"]], "t").error).toMatch(/name.*funder/));
+});
+
+describe("application helper", () => {
+  const instructions = `Please answer in max. 500 words:
+1. Describe the problem your project addresses.
+2. Who are your target groups?
+3. How will you measure success?`;
+  const input: HelperInput = { grant: g, docType: "answer", instructions, draft: "", context: "Requesting €120,000 over 24 months.", language: "English", tone: "clear and warm", limits: detectLimits(instructions), passages: [{ title: "Annual report", text: "Kiron reached many learners." }] };
+  it("finds word, character and page limits in English and German", () => {
+    expect(detectLimits(instructions).words).toBe(500);
+    expect(detectLimits("Maximal 3.000 Zeichen inkl. Leerzeichen").characters).toBe(3000);
+    expect(detectLimits("no more than 2 pages").pages).toBe(2);
+  });
+  it("finds the funder's questions", () => expect(detectQuestions(instructions)).toEqual(["Describe the problem your project addresses.", "Who are your target groups?", "How will you measure success?"]));
+  it("builds a prompt with the grant, questions, limit, Kiron's facts and background, and no-invention rule", () => {
+    const p = buildPrompt(input);
+    for (const part of [g.name, "European Commission", "How will you measure success?", "no more than 500 words", "€120,000", "Annual report", "Do not invent statistics"]) expect(p).toContain(part);
+    expect(p).not.toContain("draft to improve");
+    expect(buildPrompt({ ...input, draft: "Our draft text." })).toContain("Kiron's draft to improve");
+  });
+  it("lists the requirements", () => expect(requirementsChecklist(input)).toEqual(expect.arrayContaining(["Deadline: 1 Mar 2027", "Length: at most 500 words", "Answer: Who are your target groups?"])));
+  it("checks a pasted result against the limit and questions", () => {
+    const c = checkDraft("Problem: refugees lack access. Target groups: refugee learners in Germany. [number of learners]", input.limits, detectQuestions(instructions));
+    expect(c.overWords).toBe(false); expect(c.placeholders).toBe(1);
+    expect(c.unaddressed).toEqual(["How will you measure success?"]);
+    expect(checkDraft("word ".repeat(501), input.limits, []).overWords).toBe(true);
+  });
+});

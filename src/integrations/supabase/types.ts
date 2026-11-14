@@ -14,6 +14,219 @@ export type Database = {
   }
   public: {
     Tables: {
+      team_settings: {
+        Row: {
+          id: number
+          weights: Json
+          caps: Json
+          kiron_terms: Json
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          id?: number
+          weights?: Json
+          caps?: Json
+          kiron_terms?: Json
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          id?: number
+          weights?: Json
+          caps?: Json
+          kiron_terms?: Json
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      team_profiles: {
+        Row: {
+          id: string
+          label: string
+          missions: string[]
+          keywords: string[]
+          created_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          label: string
+          missions?: string[]
+          keywords?: string[]
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          label?: string
+          missions?: string[]
+          keywords?: string[]
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      team_documents: {
+        Row: {
+          id: string
+          kind: string
+          title: string
+          file_name: string
+          storage_path: string | null
+          text: string
+          created_by: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          kind: string
+          title: string
+          file_name: string
+          storage_path?: string | null
+          text?: string
+          created_by?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          kind?: string
+          title?: string
+          file_name?: string
+          storage_path?: string | null
+          text?: string
+          created_by?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
+      team_grants: {
+        Row: {
+          id: string
+          name: string
+          funder: string
+          programme: string | null
+          region: string
+          missions: string[]
+          type: string
+          amount: number
+          amount_known: boolean
+          currency: string
+          status: string
+          opens_on: string | null
+          deadline: string | null
+          url: string
+          eligibility: string
+          description: string
+          document_id: string | null
+          created_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id: string
+          name: string
+          funder: string
+          programme?: string | null
+          region?: string
+          missions?: string[]
+          type?: string
+          amount?: number
+          amount_known?: boolean
+          currency?: string
+          status?: string
+          opens_on?: string | null
+          deadline?: string | null
+          url?: string
+          eligibility?: string
+          description?: string
+          document_id?: string | null
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          name?: string
+          funder?: string
+          programme?: string | null
+          region?: string
+          missions?: string[]
+          type?: string
+          amount?: number
+          amount_known?: boolean
+          currency?: string
+          status?: string
+          opens_on?: string | null
+          deadline?: string | null
+          url?: string
+          eligibility?: string
+          description?: string
+          document_id?: string | null
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      team_applications: {
+        Row: {
+          id: string
+          grant_id: string
+          grant_name: string
+          grant_snapshot: Json
+          doc_type: string
+          instructions: string
+          draft: string
+          context: string
+          language: string
+          tone: string
+          result: string
+          status: string
+          created_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          grant_id: string
+          grant_name: string
+          grant_snapshot?: Json
+          doc_type: string
+          instructions?: string
+          draft?: string
+          context?: string
+          language?: string
+          tone?: string
+          result?: string
+          status?: string
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          grant_id?: string
+          grant_name?: string
+          grant_snapshot?: Json
+          doc_type?: string
+          instructions?: string
+          draft?: string
+          context?: string
+          language?: string
+          tone?: string
+          result?: string
+          status?: string
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       opportunities: {
         Row: {
           id: string

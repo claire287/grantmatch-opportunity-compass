@@ -24,11 +24,31 @@ export function parseRss(xml: string): RssItem[] {
   })).filter((i) => i.title && /^https?:\/\//.test(i.link));
 }
 
+/**
+ * Fetch that follows redirects itself and keeps cookies set along the way. Some sites redirect to
+ * set a cookie and then back; plain fetch drops the cookie and loops ("redirected too many times").
+ */
+export async function fetchWithCookies(url: string, init: RequestInit = {}, maxRedirects = 8): Promise<Response> {
+  const jar = new Map<string, string>();
+  let current = url;
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const headers = new Headers(init.headers);
+    if (jar.size) headers.set("cookie", [...jar].map(([k, v]) => `${k}=${v}`).join("; "));
+    const res = await fetch(current, { ...init, headers, redirect: "manual" });
+    const setCookies = typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : [res.headers.get("set-cookie") ?? ""].filter(Boolean);
+    for (const c of setCookies) { const [pair] = c.split(";"); const i = pair!.indexOf("="); if (i > 0) jar.set(pair!.slice(0, i).trim(), pair!.slice(i + 1).trim()); }
+    const location = res.headers.get("location");
+    if (res.status >= 300 && res.status < 400 && location) { current = new URL(location, current).href; continue; }
+    return res;
+  }
+  throw new Error(`${new URL(url).hostname} redirected too many times`);
+}
+
 export async function fetchRss(url: string): Promise<RssItem[]> {
   let lastError: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const res = await fetch(url, { headers: { "user-agent": "GrantMatch funding search (nonprofit)", accept: "application/rss+xml, application/xml, text/xml" }, signal: AbortSignal.timeout(30000) });
+      const res = await fetchWithCookies(url, { headers: { "user-agent": "Mozilla/5.0 (compatible; GrantMatch funding search; nonprofit)", accept: "application/rss+xml, application/xml, text/xml" }, signal: AbortSignal.timeout(30000) });
       if (!res.ok) throw new Error(`${new URL(url).hostname} returned ${res.status}`);
       return parseRss(await res.text());
     } catch (error) {

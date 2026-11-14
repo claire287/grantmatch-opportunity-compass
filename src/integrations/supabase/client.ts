@@ -1,6 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from './types';
-import { brokeredPreviewStorage } from './previewAuthStorage';
 import { normalizeSupabaseUrl } from '@/lib/supabase-url';
 
 function isNewSupabaseApiKey(value: string): boolean {
@@ -67,7 +66,12 @@ function createSupabaseClient() {
       fetch: createSupabaseFetch(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY),
     },
     auth: {
-      storage: brokeredPreviewStorage(),
+      // Browser storage keeps team members signed in; it can be unavailable (private mode), so failures are ignored.
+      storage: typeof window === 'undefined' ? undefined : {
+        getItem: (k: string) => { try { return window.localStorage.getItem(k); } catch { return null; } },
+        setItem: (k: string, v: string) => { try { window.localStorage.setItem(k, v); } catch { /* ignore */ } },
+        removeItem: (k: string) => { try { window.localStorage.removeItem(k); } catch { /* ignore */ } },
+      },
       persistSession: true,
       autoRefreshToken: true,
     },

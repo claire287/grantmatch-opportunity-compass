@@ -81,6 +81,19 @@ The next scheduled refresh picks it up. It runs ~8 themed searches once a day (a
 
 In Lovable, open the project's GitHub settings and **disconnect** the repository so Lovable stops syncing. You can unpublish the old `lovable.app` site once the new one is live.
 
+### 5. Set up the team workspace (accounts, uploads, profiles, writing helper)
+
+1. In Supabase → **SQL Editor**, paste the whole of `supabase/schema.sql` again and click **Run**. It is safe to run more than once and keeps existing data.
+2. Supabase → **Authentication → Sign In / Providers**: turn **off** "Allow new users to sign up", so only people you add can sign in.
+3. Supabase → **Authentication → Users → Add user → Create new user**: enter the person's email and a password, tick **Auto Confirm User**. Send them the password yourself. Remove a user there to take away access.
+
+Signed-in team members get four extra pages, shared across the whole team:
+
+- **Applications** – the application helper. Pick a grant, choose a document type (letter of interest, concept note, answers to questions, etc.), paste the funder's instructions and optionally Kiron's own draft. It finds word/character/page limits and questions, builds a checklist and a ready prompt to paste into Claude.ai (free; no API key), then checks the result against the limits and questions. Drafts are saved for the team.
+- **Documents** – upload a funding call (PDF/Word/text: fields are suggested for review, then it becomes a "team" grant scored like the others), Kiron's own materials (their key terms feed the similarity part of the fit score and the helper's background passages), or a spreadsheet of grants (.xlsx/.csv). Scanned PDFs and old .doc/.xls files can't be read.
+- **Profiles** – create matching profiles from missions plus your own keywords.
+- **Fit settings** – change the weights of the fit score (always rescaled to 100) and the eligibility/mission caps, with a live preview.
+
 ---
 
 ## Local development
@@ -104,6 +117,8 @@ bun run refresh        # pull fresh data into Supabase now (needs SUPABASE_SERVI
 - `src/lib/sources/` – one file per official source (fetching and mapping into the app's grant format)
 - `src/lib/refresh.server.ts` – refresh orchestration, change detection and clean-up of closed listings
 - `src/lib/live-grants.server.ts` – search and lookups used by the website
-- `src/lib/grants.ts` – fit scoring, demo data, CSV import
+- `src/lib/grants.ts` – fit scoring (weights, caps, profiles), demo data, CSV import
+- `src/lib/team.ts` – team sign-in and shared team data (settings, profiles, documents, team grants, drafts)
+- `src/lib/document-import.ts`, `src/lib/kiron-terms.ts`, `src/lib/application-helper.ts` – reading uploads, key terms, and the writing helper (runs in the browser)
 - `src/components/grantmatch/` – the dashboard UI
 - `supabase/schema.sql` – database tables, search function and permissions

@@ -70,3 +70,22 @@ describe("German mission terms", () => {
   it("does not read 'Abbildung' (illustration) as education", () => expect(inferMissions("Abbildung der Daten")).not.toContain("Education"));
   it("treats German border-security calls as not refugee support", () => expect(inferMissions("Grenzsicherheit und Migration")).not.toContain("Refugee Support"));
 });
+
+describe("feeds that redirect to set a cookie", () => {
+  it("keeps the cookie and stops looping", async () => {
+    const { fetchWithCookies } = await import("@/lib/sources/rss");
+    const real = globalThis.fetch;
+    let calls = 0;
+    globalThis.fetch = (async (_url: string, init: RequestInit) => {
+      calls++;
+      const cookie = new Headers(init.headers).get("cookie");
+      if (cookie?.includes("seen=1")) return new Response("<rss><channel></channel></rss>", { status: 200 });
+      return new Response("", { status: 302, headers: { location: "/feed/", "set-cookie": "seen=1; Path=/" } });
+    }) as typeof fetch;
+    try {
+      const res = await fetchWithCookies("https://example.org/feed/");
+      expect(res.status).toBe(200);
+      expect(calls).toBe(2);
+    } finally { globalThis.fetch = real; }
+  });
+});

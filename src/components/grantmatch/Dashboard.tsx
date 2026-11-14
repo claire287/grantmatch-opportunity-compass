@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Compass, Star, KanbanSquare, ArrowLeftRight, Search, SlidersHorizontal, Upload, Plus, Menu, Sparkles, ChevronDown, FlaskConical, X, RefreshCw, Bell, Globe } from "lucide-react";
+import { Compass, Star, KanbanSquare, ArrowLeftRight, Search, SlidersHorizontal, Upload, Plus, Menu, Sparkles, ChevronDown, FlaskConical, X, RefreshCw, Bell, Globe, PenLine, FolderUp, Users, Settings2, LogIn, LogOut, Lock } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -7,7 +7,9 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { MISSIONS, PROFILES, REGIONS, STAGES, STATUSES, TYPES, fundingAmount, grantsFromCSV, scoreGrant, type Grant } from "@/lib/grants";
+import { BUILT_IN_PROFILES, MISSIONS, REGIONS, STAGES, STATUSES, TYPES, fundingAmount, grantsFromCSV, scoreGrant, type Caps, type Grant, type MatchProfile, type ScoringOptions, type Weights } from "@/lib/grants";
+import { DEFAULT_SETTINGS, deleteTeamGrant, signOut, useApplications, useDeleteApplication, useTeamDocuments, useTeamGrants, useTeamProfiles, useTeamSession, useTeamSettings, type ApplicationDraft } from "@/lib/team";
+import { useQueryClient } from "@tanstack/react-query";
 import { fundingSourcesQuery, officialByIdsQuery, officialSearchQuery } from "@/lib/live-grants-query";
 import { hasOpened } from "@/lib/live-grants";
 import { sourceOf } from "@/lib/opportunities";
@@ -16,8 +18,13 @@ import type { FundingSearchInput } from "@/lib/live-grants.functions";
 import { cn } from "@/lib/utils";
 import { useGrantStore } from "./use-grant-store";
 import { AddGrantDialog, GrantCard, GrantDetail, ScoreRing, SourceBadge, niceDate, selectCls } from "./parts";
+import { TeamSignIn } from "./TeamSignIn";
+import { SettingsView } from "./SettingsView";
+import { ProfilesView } from "./ProfilesView";
+import { DocumentsView } from "./DocumentsView";
+import { ApplicationHelper, ApplicationsView } from "./ApplicationHelper";
 
-type View = "discover" | "saved" | "pipeline" | "compare" | "reminders";
+type View = "discover" | "saved" | "pipeline" | "compare" | "reminders" | "applications" | "documents" | "profiles" | "settings";
 const NAV: { id: View; label: string; icon: typeof Compass }[] = [
   { id: "discover", label: "Discover grants", icon: Compass },
   { id: "saved", label: "Saved opportunities", icon: Star },
@@ -25,7 +32,19 @@ const NAV: { id: View; label: string; icon: typeof Compass }[] = [
   { id: "compare", label: "Compare grants", icon: ArrowLeftRight },
   { id: "reminders", label: "Opening reminders", icon: Bell },
 ];
+/** Team pages: need a team sign-in. */
+const TEAM_NAV: { id: View; label: string; icon: typeof Compass }[] = [
+  { id: "applications", label: "Application drafts", icon: PenLine },
+  { id: "documents", label: "Documents & uploads", icon: FolderUp },
+  { id: "profiles", label: "Matching profiles", icon: Users },
+  { id: "settings", label: "Score settings", icon: Settings2 },
+];
+const TEAM_VIEWS: View[] = TEAM_NAV.map((n) => n.id);
 const TITLES: Record<View, [string, string]> = {
+  applications: ["Application drafts", "Letters, concept notes and answers your team is preparing."],
+  documents: ["Documents & uploads", "Add funding calls, spreadsheets of grants and Kiron’s own materials."],
+  profiles: ["Matching profiles", "Decide which grants count as a match for each programme."],
+  settings: ["Score settings", "Choose how much each part of the fit score counts."],
   discover: ["Discover funding opportunities", "Find, prioritize, save, and track promising grants."],
   saved: ["Saved opportunities", "Grants you starred for a closer look."],
   pipeline: ["Application pipeline", "Track every grant from interest to award."],
@@ -40,7 +59,7 @@ const LIVE_SOURCE_IDS = ["grants.gov", "eu-portal", "de-bund", "fundsforngos", "
 const OFFICIAL_SOURCES = ["All", "official", ...LIVE_SOURCE_IDS];
 
 /** What the dashboard asks the live database for. Closed calls are hidden unless "Closed" is chosen. */
-export function liveSearchInput(f: Filters, q: string): FundingSearchInput {
+export function liveSearchInput(f: Filters, q: string, profile: MatchProfile = BUILT_IN_PROFILES[0]!): FundingSearchInput {
   return {
     q: q.trim() || undefined,
     regions: f.regions.length ? f.regions : undefined,
@@ -50,7 +69,7 @@ export function liveSearchInput(f: Filters, q: string): FundingSearchInput {
     sources: LIVE_SOURCE_IDS.includes(f.source) ? [f.source as "grants.gov"] : undefined,
     eligibility: ELIGIBILITY_FILTER[f.eligibility],
     minEur: f.minimum || undefined,
-    preferMissions: (PROFILES[f.profile] ?? PROFILES["all"])?.missions ?? [],
+    preferMissions: profile.missions,
   };
 }
 export const INITIAL_SEARCH = liveSearchInput(DEFAULT_FILTERS, "");
@@ -63,6 +82,23 @@ function useDebounced<T>(value: T, ms: number): T {
 
 export function Dashboard() {
   const store = useGrantStore();
+  const qc = useQueryClient();
+  // Team workspace (signed-in Kiron team members only).
+  const { session } = useTeamSession();
+  const signedIn = !!session;
+  const [signInOpen, setSignInOpen] = useState(false);
+  const settingsQ = useTeamSettings(signedIn);
+  const profilesQ = useTeamProfiles(signedIn);
+  const documentsQ = useTeamDocuments(signedIn);
+  const teamGrantsQ = useTeamGrants(signedIn);
+  const applicationsQ = useApplications(signedIn);
+  const deleteDraft = useDeleteApplication();
+  const settings = (signedIn && settingsQ.data) || DEFAULT_SETTINGS;
+  const [preview, setPreview] = useState<{ weights: Weights; caps: Caps } | null>(null);
+  const [writing, setWriting] = useState<{ grant: Grant; draft?: ApplicationDraft | undefined } | null>(null);
+  const teamGrants = useMemo(() => (signedIn ? teamGrantsQ.data ?? [] : []), [signedIn, teamGrantsQ.data]);
+  const materials = useMemo(() => (documentsQ.data ?? []).filter((d) => d.kind === "kiron_material"), [documentsQ.data]);
+  const allProfiles = useMemo(() => [...(signedIn ? profilesQ.data ?? [] : []), ...BUILT_IN_PROFILES], [signedIn, profilesQ.data]);
   const [showDemo, setShowDemo] = useState(false);
   const [view, setView] = useState<View>("discover");
   const [q, setQ] = useState("");
@@ -73,13 +109,27 @@ export function Dashboard() {
   const [addOpen, setAddOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const profile = allProfiles.find((p) => p.id === f.profile) ?? BUILT_IN_PROFILES[0]!;
+  const scoring: ScoringOptions = useMemo(() => ({
+    weights: view === "settings" && preview ? preview.weights : settings.weights,
+    caps: view === "settings" && preview ? preview.caps : settings.caps,
+    kironTerms: settings.kironTerms,
+  }), [view, preview, settings]);
+  const score = (g: Grant) => scoreGrant(g, profile, scoring);
+  // Leaving the team pages when signed out.
+  useEffect(() => { if (!signedIn && TEAM_VIEWS.includes(view)) setView("discover"); }, [signedIn, view]);
 
   // Live official funding: searched server-side across every connected source.
   const debouncedQ = useDebounced(q, 300);
   const officialWanted = view === "discover" && OFFICIAL_SOURCES.includes(f.source);
-  const searchInput = useMemo(() => liveSearchInput(f, debouncedQ), [f, debouncedQ]);
+  const searchInput = useMemo(() => liveSearchInput(f, debouncedQ, profile), [f, debouncedQ, profile]);
   const live = useQuery({ ...officialSearchQuery(searchInput), enabled: officialWanted });
   const sources = useQuery(fundingSourcesQuery);
+  // Loading states only after the page has loaded in the browser, so server and browser render the same first view.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const checking = mounted && (live.isFetching || sources.isFetching);
+  const searching = mounted && live.isFetching && officialWanted;
   const liveGrants = useMemo(() => (officialWanted ? live.data?.grants ?? [] : []), [officialWanted, live.data]);
   const liveIds = useMemo(() => new Set(liveGrants.map((g) => g.id)), [liveGrants]);
   useEffect(() => store.setLive(liveGrants), [liveGrants, store.setLive]);
@@ -90,15 +140,16 @@ export function Dashboard() {
   useEffect(() => { if (pinnedFresh.data) store.refreshOfficial(pinnedFresh.data); }, [pinnedFresh.data, store.refreshOfficial]);
 
   const pool = useMemo(() => {
-    if (view !== "discover") return store.grants;
+    if (view !== "discover") return [...store.grants, ...teamGrants.filter((g) => !store.grants.some((x) => x.id === g.id))];
     const merged = new Map(store.grants.map((g) => [g.id, g]));
+    for (const g of teamGrants) merged.set(g.id, g);
     for (const g of liveGrants) merged.set(g.id, g);
     return [...merged.values()];
-  }, [view, store.grants, liveGrants]);
+  }, [view, store.grants, liveGrants, teamGrants]);
 
   const results = useMemo(() => {
     const ql = q.toLowerCase();
-    const sourceMatch = (g: Grant) => f.source === "All" || (OFFICIAL_SOURCES.includes(f.source)
+    const sourceMatch = (g: Grant) => f.source === "All" || (f.source === "team" ? g.source === "team" : OFFICIAL_SOURCES.includes(f.source)
       ? g.source === "official" && (f.source === "official" || sourceOf(g) === f.source)
       : g.source === f.source);
     return pool
@@ -114,18 +165,30 @@ export function Dashboard() {
         (f.status === "All" ? view !== "discover" || g.source !== "official" || g.status !== "Closed" : g.status === f.status) &&
         sourceMatch(g) &&
         // Only applied to live results; your own grants and saves are never hidden by it.
-        (g.source !== "official" || view !== "discover" || !ELIGIBILITY_FILTER[f.eligibility] || ELIGIBILITY_FILTER[f.eligibility]!.includes(assessEligibility(g).level)) &&
+        ((g.source !== "official" && g.source !== "team") || view !== "discover" || !ELIGIBILITY_FILTER[f.eligibility] || ELIGIBILITY_FILTER[f.eligibility]!.includes(assessEligibility(g).level)) &&
+        // Team grants show in Discover; elsewhere only when saved, compared, watched or in the pipeline.
+        (g.source !== "team" || view === "discover" || store.saved.includes(g.id) || store.compared.includes(g.id) || !!store.pipeline[g.id] || !!store.watches[g.id]) &&
         (!f.minimum || (g.currency !== "USD" && g.amountKnown !== false && g.amount >= f.minimum)) &&
         // Live results were already text-matched on the server (including their summaries).
         (liveIds.has(g.id) || [g.name, g.funder, g.region, g.programme ?? "", ...g.missions].join(" ").toLowerCase().includes(ql)))
-      .sort((a, b) => sort === "score" ? scoreGrant(b, f.profile).total - scoreGrant(a, f.profile).total : sort === "amount" ? b.amount - a.amount : sort === "deadline" ? (a.deadline || "9").localeCompare(b.deadline || "9") : a.name.localeCompare(b.name));
-  }, [pool, liveIds, store.saved, store.compared, store.pipeline, store.watches, view, f, q, sort, showDemo]);
+      .map((g) => ({ g, s: score(g).total }))
+      .sort((a, b) => sort === "score" ? b.s - a.s : sort === "amount" ? b.g.amount - a.g.amount : sort === "deadline" ? (a.g.deadline || "9").localeCompare(b.g.deadline || "9") : a.g.name.localeCompare(b.g.name))
+      .map((x) => x.g);
+  }, [pool, liveIds, store.saved, store.compared, store.pipeline, store.watches, view, f, q, sort, showDemo, profile, scoring]);
+
+  // Settings page: how the current (unsaved) weights would rank the latest search results.
+  const previewTop = useMemo(() => {
+    if (view !== "settings") return [];
+    const merged = new Map<string, Grant>();
+    for (const g of [...(live.data?.grants ?? []), ...teamGrants]) if (g.status !== "Closed" && assessEligibility(g).level !== "ineligible") merged.set(g.id, g);
+    return [...merged.values()].map((g) => ({ g, s: score(g) })).sort((a, b) => b.s.total - a.s.total).slice(0, 8);
+  }, [view, live.data, teamGrants, profile, scoring]);
 
   const activeFilters = f.regions.length + f.missions.length + (f.type !== "All" ? 1 : 0) + (f.status !== "All" ? 1 : 0) + (f.minimum ? 1 : 0) + (f.source !== "All" ? 1 : 0) + (f.eligibility !== DEFAULT_FILTERS.eligibility ? 1 : 0);
-  const detail = pool.find((g) => g.id === detailId) ?? store.grants.find((g) => g.id === detailId) ?? null;
+  const detail = pool.find((g) => g.id === detailId) ?? store.grants.find((g) => g.id === detailId) ?? teamGrants.find((g) => g.id === detailId) ?? null;
   const liveTotal = officialWanted ? live.data?.total ?? 0 : 0;
   const localVisible = store.grants.filter((g) => g.source !== "official" && (showDemo || g.source !== "demo")).length;
-  const counts = { discover: localVisible + liveTotal, saved: store.saved.length, pipeline: Object.keys(store.pipeline).length, compare: store.compared.length, reminders: Object.keys(store.watches).length };
+  const counts: Record<View, number | string> = { discover: localVisible + liveTotal + teamGrants.length, saved: store.saved.length, pipeline: Object.keys(store.pipeline).length, compare: store.compared.length, reminders: Object.keys(store.watches).length, applications: applicationsQ.data?.length ?? 0, documents: documentsQ.data?.length ?? 0, profiles: (profilesQ.data?.length ?? 0) + BUILT_IN_PROFILES.length, settings: "" };
   const opened = store.grants.filter((g) => store.watches[g.id] && hasOpened(g, store.watches[g.id]));
   const demoCount = store.grants.filter((g) => g.source === "demo").length;
   const verifiedCount = store.grants.filter((g) => g.source === "verified").length;
@@ -161,15 +224,31 @@ export function Dashboard() {
           </button>
         ))}
       </nav>
-      <div className="mt-6 px-5">
+      <p className="mt-5 px-5 text-[11px] font-semibold uppercase tracking-wider opacity-60">Team workspace</p>
+      <nav className="mt-1 space-y-1 px-3">
+        {TEAM_NAV.map((n) => (
+          <button key={n.id} onClick={() => { if (!signedIn) { setSignInOpen(true); return; } setView(n.id); setNavOpen(false); }}
+            className={cn("flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition", view === n.id ? "bg-sidebar-primary text-sidebar-primary-foreground" : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground", !signedIn && "opacity-70")}>
+            <n.icon className="h-4 w-4" /> <span className="flex-1 text-left">{n.label}</span>
+            {signedIn ? (counts[n.id] !== "" && <span className="rounded-full bg-sidebar-accent px-2 text-xs text-sidebar-accent-foreground">{counts[n.id]}</span>) : <Lock className="h-3.5 w-3.5" />}
+          </button>
+        ))}
+      </nav>
+      <div className="mt-5 px-5">
         <label className="text-xs font-semibold uppercase tracking-wider opacity-70">Matching profile</label>
-        <select value={f.profile} onChange={(e) => setF({ ...f, profile: e.target.value })} className="mt-2 h-9 w-full rounded-md border border-sidebar-border bg-sidebar-accent px-2 text-sm text-sidebar-accent-foreground">
-          {Object.entries(PROFILES).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}
+        <select value={profile.id} onChange={(e) => setF({ ...f, profile: e.target.value })} className="mt-2 h-9 w-full rounded-md border border-sidebar-border bg-sidebar-accent px-2 text-sm text-sidebar-accent-foreground">
+          {allProfiles.some((p) => p.team) && <optgroup label="Team profiles">{allProfiles.filter((p) => p.team).map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>}
+          <optgroup label="Built in">{BUILT_IN_PROFILES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>
         </select>
-        <p className="mt-2 text-xs opacity-60">Scores reflect overlap with: {PROFILES[f.profile].missions.join(", ")}.</p>
+        <p className="mt-2 text-xs opacity-60">Matches: {[...profile.missions, ...profile.keywords.map((k) => `“${k}”`)].join(", ")}.</p>
       </div>
-      <div className="mt-auto m-4 rounded-lg border border-sidebar-border p-3 text-xs opacity-80">
-        Live funding from the EU portal, German federal announcements, Grants.gov and fundsforNGOs, refreshed every 4 hours. Your saves and opening watches stay in this browser.
+      <div className="mt-auto m-4 space-y-3 rounded-lg border border-sidebar-border p-3 text-xs">
+        {signedIn ? (
+          <div className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate opacity-80">Signed in as {session?.user.email}</span><button className="inline-flex items-center gap-1 font-semibold hover:underline" onClick={async () => { await signOut(); qc.removeQueries({ queryKey: ["team"] }); }}><LogOut className="h-3.5 w-3.5" /> Sign out</button></div>
+        ) : (
+          <button className="inline-flex items-center gap-1.5 font-semibold hover:underline" onClick={() => setSignInOpen(true)}><LogIn className="h-3.5 w-3.5" /> Kiron team sign-in</button>
+        )}
+        <p className="opacity-70">Live funding from the EU portal, German federal announcements, Grants.gov and fundsforNGOs, refreshed every 4 hours. Saves and watches stay in this browser{signedIn ? "; team settings, uploads and drafts are shared." : "."}</p>
       </div>
     </div>
   );
@@ -190,14 +269,34 @@ export function Dashboard() {
             </div>
             <h1 className="mt-4 font-display text-2xl font-bold sm:text-4xl">{TITLES[view][0]}</h1>
             <p className="mt-1 text-sm opacity-80">{TITLES[view][1]}</p>
-            <div className="relative mt-6">
+            {!TEAM_VIEWS.includes(view) && <div className="relative mt-6">
               <Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
               <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search funders, grants, missions, regions…" className="h-14 rounded-xl border-0 bg-card pl-12 text-base text-foreground shadow-card" />
-            </div>
+            </div>}
           </div>
         </header>
 
         <div className="mx-auto -mt-12 max-w-6xl space-y-6 px-4 pb-12 sm:px-8">
+          {TEAM_VIEWS.includes(view) ? (
+            <div className="space-y-6 pt-14">
+              {view === "settings" && (
+                <>
+                  <SettingsView settings={settings} onPreview={(w, c) => setPreview((p) => (p && JSON.stringify(p) === JSON.stringify({ weights: w, caps: c }) ? p : { weights: w, caps: c }))} />
+                  <section className="rounded-xl border bg-card p-5 shadow-card">
+                    <h2 className="font-display text-lg font-semibold">Preview: top matches with these settings</h2>
+                    <p className="text-sm text-muted-foreground">For profile “{profile.label}”, from your latest search{teamGrants.length ? " and team grants" : ""}. Grants Kiron likely can’t apply for are left out.</p>
+                    {previewTop.length ? <ol className="mt-3 space-y-2">{previewTop.map(({ g, s }) => (
+                      <li key={g.id} className="flex items-center gap-3 text-sm"><ScoreRing value={s.total} size={40} /><button className="min-w-0 flex-1 truncate text-left hover:text-primary" onClick={() => setDetailId(g.id)}>{g.name}</button><span className="hidden text-xs text-muted-foreground sm:inline">{s.parts.map((p) => `${p.points}/${p.max}`).join(" · ")}</span></li>
+                    ))}</ol> : <p className="mt-3 text-sm text-muted-foreground">Open “Discover grants” once to load results for the preview.</p>}
+                  </section>
+                </>
+              )}
+              {view === "profiles" && <ProfilesView teamProfiles={profilesQ.data ?? []} onUse={(id) => { setF({ ...f, profile: id }); setView("discover"); }} />}
+              {view === "documents" && <DocumentsView documents={documentsQ.data ?? []} onOpenGrant={(id) => { setView("discover"); setDetailId(id); }} />}
+              {view === "applications" && <ApplicationsView drafts={applicationsQ.data ?? []} onOpen={(d) => setWriting({ grant: pool.find((g) => g.id === d.grantId) ?? d.grant ?? { id: d.grantId, name: d.grantName, funder: "", region: "Global", missions: [], type: "Foundation", amount: 0, amountKnown: false, status: "Open", deadline: "Not announced", url: "", eligibility: "", source: "user" }, draft: d })} onDelete={(d) => d.id && deleteDraft.mutate(d.id)} />}
+              {(settingsQ.error || profilesQ.error || documentsQ.error || applicationsQ.error) && <p role="alert" className="text-sm text-destructive">{String((settingsQ.error ?? profilesQ.error ?? documentsQ.error ?? applicationsQ.error) as Error)}. If this is the first time, the database setup may not have been run yet (see README).</p>}
+            </div>
+          ) : (<>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {[["Total grants", counts.discover], ["Current results", results.length], ["Saved", store.saved.length], ["In pipeline", counts.pipeline]].map(([l, v]) => (
               <div key={l} className="rounded-xl border bg-card p-4 shadow-card"><p className="text-xs text-muted-foreground">{l}</p><p className="font-display text-2xl font-bold">{v}</p></div>
@@ -210,7 +309,7 @@ export function Dashboard() {
                 <h2 className="flex items-center gap-2 text-sm font-semibold"><Globe className="h-4 w-4 text-verified" />Live official funding</h2>
                 <p className="mt-1 text-xs text-muted-foreground">Official databases are re-checked every 4 hours. Search covers every listing, including summaries.</p>
               </div>
-              <Button variant="outline" size="sm" disabled={live.isFetching || sources.isFetching} onClick={() => { live.refetch(); sources.refetch(); }}><RefreshCw className={cn("h-4 w-4", (live.isFetching || sources.isFetching) && "animate-spin")} />{live.isFetching ? "Checking…" : "Check for updates"}</Button>
+              <Button variant="outline" size="sm" disabled={checking} onClick={() => { live.refetch(); sources.refetch(); }}><RefreshCw className={cn("h-4 w-4", checking && "animate-spin")} />{checking ? "Checking…" : "Check for updates"}</Button>
             </div>
             <ul className="grid gap-2 sm:grid-cols-2">
               {(sources.data?.sources ?? []).map((src) => (
@@ -274,7 +373,7 @@ export function Dashboard() {
                   </div>
                   <div className="grid gap-1"><span className="text-xs font-semibold text-muted-foreground">Data source</span>
                     <select className={selectCls} value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })}>
-                      <option value="All">All sources</option><option value="official">All live sources</option><option value="eu-portal">Official · EU portal</option><option value="de-bund">Official · German federal</option><option value="grants.gov">Official · Grants.gov</option><option value="fundsforngos">Via fundsforNGOs (verify)</option><option value="verified">Verified by you</option><option value="user">User-added (unverified)</option><option value="demo">Fictional demo</option>
+                      <option value="All">All sources</option><option value="official">All live sources</option><option value="eu-portal">Official · EU portal</option><option value="de-bund">Official · German federal</option><option value="grants.gov">Official · Grants.gov</option><option value="fundsforngos">Via fundsforNGOs (verify)</option><option value="team">Added by Kiron team</option><option value="verified">Verified by you</option><option value="user">User-added (unverified)</option><option value="demo">Fictional demo</option>
                     </select>
                   </div>
                 </div>
@@ -283,30 +382,35 @@ export function Dashboard() {
           </Collapsible>
 
           <div>
-            <h2 className="font-display text-lg font-semibold">{results.length} opportunit{results.length === 1 ? "y" : "ies"}{live.isFetching && officialWanted ? <span className="ml-2 text-sm font-normal text-muted-foreground">Searching official databases…</span> : null}</h2>
+            <h2 className="font-display text-lg font-semibold">{results.length} opportunit{results.length === 1 ? "y" : "ies"}{searching ? <span className="ml-2 text-sm font-normal text-muted-foreground">Searching official databases…</span> : null}</h2>
             {officialWanted && liveTotal > liveGrants.length && <p className="text-xs text-muted-foreground">Showing the best {liveGrants.length} of {liveTotal.toLocaleString()} official matches. Narrow your search or filters to see others.</p>}
           </div>
           {view === "reminders" && <p className="text-sm text-muted-foreground">Dashboard alerts appear when a watched opportunity is confirmed Open on refresh. Calendar files include a reminder one day before the published or estimated opening; import them into your calendar. Forecast dates can change, and downloaded events do not update automatically.</p>}
 
           {results.length === 0 ? (
-            <div className="rounded-xl border border-dashed p-12 text-center text-muted-foreground">{live.isLoading && officialWanted ? "Searching official databases…" : "No matching opportunities. Adjust filters or add a grant."}</div>
+            <div className="rounded-xl border border-dashed p-12 text-center text-muted-foreground">{mounted && live.isLoading && officialWanted ? "Searching official databases…" : "No matching opportunities. Adjust filters or add a grant."}</div>
           ) : view === "pipeline" ? (
-            <Pipeline grants={results} store={store} profile={f.profile} onOpen={setDetailId} />
+            <Pipeline grants={results} store={store} score={score} onOpen={setDetailId} />
           ) : view === "compare" ? (
-            <Compare grants={results} profile={f.profile} onOpen={setDetailId} onRemove={store.toggleCompared} />
+            <Compare grants={results} score={score} onOpen={setDetailId} onRemove={store.toggleCompared} />
           ) : (
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {results.map((g) => <GrantCard key={g.id} g={g} profile={f.profile} store={store} onOpen={() => setDetailId(g.id)} />)}
+              {results.map((g) => <GrantCard key={g.id} g={g} profile={profile} scoring={scoring} store={store} onOpen={() => setDetailId(g.id)} />)}
             </div>
           )}
 
           <p className="text-xs text-muted-foreground">
-            Saves and watches are local to this browser; official funding is refreshed every 4 hours. Scores are heuristic estimates, not eligibility decisions. CSV columns: name, funder, region, missions (separated by |), type, amount (EUR), status; optional deadline, opening, eligibility, url.
+            Saves and watches are local to this browser; official funding is refreshed every 4 hours. Scores are heuristic estimates, not eligibility decisions. CSV import here adds grants to this browser only{signedIn ? "; to share grants with the team, use Documents & uploads" : ""}. CSV columns: name, funder, region, missions (separated by |), type, amount (EUR), status; optional deadline, opening, eligibility, url.
           </p>
+          </>)}
         </div>
       </main>
 
-      <GrantDetail g={detail} profile={f.profile} store={store} onClose={() => setDetailId(null)} />
+      <GrantDetail g={detail} profile={profile} scoring={scoring} store={store} onClose={() => setDetailId(null)}
+        onWrite={(g) => { setDetailId(null); setWriting({ grant: g, draft: (applicationsQ.data ?? []).find((d) => d.grantId === g.id) }); }}
+        onDeleteTeamGrant={signedIn ? async (g) => { try { await deleteTeamGrant(g.id); store.removeGrant(g.id); qc.invalidateQueries({ queryKey: ["team", "grants"] }); toast.success("Deleted for the team"); } catch (e) { toast.error(e instanceof Error ? e.message : "Could not delete"); } } : undefined} />
+      <ApplicationHelper grant={writing?.grant ?? null} initial={writing?.draft} signedIn={signedIn} materials={materials} onClose={() => setWriting(null)} />
+      <TeamSignIn open={signInOpen} onOpenChange={setSignInOpen} />
       <AddGrantDialog open={addOpen} onOpenChange={setAddOpen} onAdd={(g) => { store.addGrants([g]); toast.success("Grant added", { description: "Marked unverified until you confirm it." }); }} />
     </div>
   );
@@ -322,7 +426,7 @@ function Sel({ label, value, onChange, options }: { label: string; value: string
   return <div className="grid gap-1"><span className="text-xs font-semibold text-muted-foreground">{label}</span><select className={selectCls} value={value} onChange={(e) => onChange(e.target.value)}>{options.map((o) => <option key={o}>{o}</option>)}</select></div>;
 }
 
-function Pipeline({ grants, store, profile, onOpen }: { grants: Grant[]; store: ReturnType<typeof useGrantStore>; profile: string; onOpen: (id: string) => void }) {
+function Pipeline({ grants, store, score, onOpen }: { grants: Grant[]; store: ReturnType<typeof useGrantStore>; score: (g: Grant) => { total: number }; onOpen: (id: string) => void }) {
   return (
     <div className="flex gap-4 overflow-x-auto pb-2">
       {STAGES.map((s) => {
@@ -335,7 +439,7 @@ function Pipeline({ grants, store, profile, onOpen }: { grants: Grant[]; store: 
                 <button key={g.id} onClick={() => onOpen(g.id)} className={cn("w-full rounded-lg border bg-card p-3 text-left shadow-card hover:border-primary/40", g.source === "demo" && "border-dashed")}>
                   <SourceBadge source={g.source} id={g.id} />
                   <p className="mt-2 text-sm font-semibold leading-snug">{g.name}</p>
-                  <p className="text-xs text-muted-foreground">{fundingAmount(g)} · fit {scoreGrant(g, profile).total}</p>
+                  <p className="text-xs text-muted-foreground">{fundingAmount(g)} · fit {score(g).total}</p>
                 </button>
               ))}
               {!items.length && <p className="py-4 text-center text-xs text-muted-foreground">Empty</p>}
@@ -347,9 +451,9 @@ function Pipeline({ grants, store, profile, onOpen }: { grants: Grant[]; store: 
   );
 }
 
-function Compare({ grants, profile, onOpen, onRemove }: { grants: Grant[]; profile: string; onOpen: (id: string) => void; onRemove: (id: string) => void }) {
+function Compare({ grants, score, onOpen, onRemove }: { grants: Grant[]; score: (g: Grant) => { total: number }; onOpen: (id: string) => void; onRemove: (id: string) => void }) {
   const rows: [string, (g: Grant) => React.ReactNode][] = [
-    ["Fit score", (g) => <ScoreRing value={scoreGrant(g, profile).total} size={52} />],
+    ["Fit score", (g) => <ScoreRing value={score(g).total} size={52} />],
     ["Data source", (g) => <SourceBadge source={g.source} id={g.id} />],
     ["Funder", (g) => g.funder], ["Amount", (g) => fundingAmount(g)], ["Region", (g) => g.region],
     ["Type", (g) => g.type], ["Status", (g) => g.status], ["Deadline", (g) => niceDate(g.deadline)],

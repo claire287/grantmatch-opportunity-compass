@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { BadgeCheck, FlaskConical, Sparkles, UserPen, Star, ArrowLeftRight, ExternalLink, Trash2, Globe, Bell, CalendarPlus } from "lucide-react";
+import { BadgeCheck, FlaskConical, Sparkles, UserPen, Star, ArrowLeftRight, ExternalLink, Trash2, Globe, Bell, CalendarPlus, Users, PenLine } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { MISSIONS, REGIONS, SCORE_RULES, STAGES, STATUSES, TYPES, fundingAmount, scoreGrant, type Grant, type Source } from "@/lib/grants";
+import { MISSIONS, REGIONS, SCORE_FRACTIONS, STAGES, STATUSES, TYPES, DEFAULT_WEIGHTS, WEIGHT_LABELS, fundingAmount, normalizeWeights, scoreGrant, type Grant, type MatchProfile, type ScoringOptions, type Source, type Weights } from "@/lib/grants";
 import { APPLICANT_DESCRIPTION, ELIGIBILITY_LABELS, type EligibilityLevel } from "@/lib/eligibility";
 import { openingCalendar } from "@/lib/live-grants";
 import { SOURCE_LABELS, sourceOf } from "@/lib/opportunities";
@@ -19,6 +19,7 @@ export function SourceBadge({ source, id, className }: { source: Source; id?: st
     demo: { icon: FlaskConical, label: "Fictional demo", cls: "bg-demo-soft text-demo-foreground border-demo/40" },
     user: { icon: UserPen, label: "User-added · unverified", cls: "bg-muted text-muted-foreground border-border" },
     verified: { icon: BadgeCheck, label: "Verified by you", cls: "bg-verified-soft text-verified-foreground border-verified/40" },
+    team: { icon: Users, label: "Added by Kiron team", cls: "bg-accent text-accent-foreground border-border" },
     official: official === "ai-search"
       ? { icon: Sparkles, label: "Found by AI search · verify", cls: "bg-muted text-foreground border-border" }
       : official === "fundsforngos"
@@ -60,10 +61,18 @@ export function EligibilityBadge({ level, className }: { level: EligibilityLevel
   return <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold", ELIG_STYLE[level], className)}>{ELIGIBILITY_LABELS[level]}</span>;
 }
 
-/** Plain-language score rules, generated from SCORE_RULES so the text always matches the maths. */
-export function scoreRulesText(): string {
-  const R = SCORE_RULES;
-  return `How the score works (out of 100): mission fit up to ${R.mission.max} (${R.mission.byOverlap[1]} for one matching mission, ${R.mission.byOverlap[2]} for two, ${R.mission.byOverlap[3]} for three or more, plus ${R.mission.inTitle} if a matching mission is in the title); eligibility for Kiron up to ${R.eligibility.max} (${R.eligibility.eligible} can apply, ${R.eligibility.check} check, ${R.eligibility.ineligible} likely can't); funding up to ${R.funding.max} (${R.funding.large} for €${R.funding.atLeast.toLocaleString("en")}+, ${R.funding.small} below, ${R.funding.unknown} when unknown or not in EUR); status up to ${R.status.max} (${R.status.open} open, ${R.status.upcoming} upcoming). Grants with no mission match are capped at ${R.noMissionCap}, and grants Kiron likely can't apply for at ${R.ineligibleCap}.`;
+/** Plain-language score rules, generated from the current weights so the text always matches the maths. */
+export function scoreRulesText(weights: Partial<Weights> = DEFAULT_WEIGHTS): string {
+  const W = normalizeWeights(weights), F = SCORE_FRACTIONS;
+  const p = (frac: number, w: number) => Math.round(frac * w);
+  const parts = [
+    W.mission && `${WEIGHT_LABELS.mission.toLowerCase()} up to ${W.mission} (${p(F.mission.byMatches[1], W.mission)} for one match, ${p(F.mission.byMatches[2], W.mission)} for two, ${p(F.mission.byMatches[3], W.mission)} for three or more, plus ${p(F.mission.inTitle, W.mission)} if a match is in the title)`,
+    W.eligibility && `eligibility for Kiron up to ${W.eligibility} (${p(1, W.eligibility)} can apply, ${p(F.eligibility.check, W.eligibility)} check, 0 likely can't)`,
+    W.funding && `funding up to ${W.funding} (${W.funding} for €${F.funding.atLeast.toLocaleString("en")}+, ${p(F.funding.small, W.funding)} below, ${p(F.funding.unknown, W.funding)} when unknown or not in EUR)`,
+    W.status && `status up to ${W.status} (${W.status} open, ${p(F.status.upcoming, W.status)} upcoming)`,
+    W.similarity && `similarity to Kiron’s documents up to ${W.similarity} (by how many of Kiron’s key terms appear)`,
+  ].filter(Boolean);
+  return `How the score works (out of 100): ${parts.join("; ")}. Grants with no match are capped at ${F.noMissionCap}, and grants Kiron likely can't apply for at ${F.ineligibleCap}, unless the team has switched these caps off.`;
 }
 
 /** "2027-03-05" → "5 Mar 2027"; anything else (e.g. "Not announced") is shown as is. */
@@ -99,8 +108,8 @@ export function StageSelect({ value, onChange }: { value?: string; onChange: (v:
   );
 }
 
-export function GrantCard({ g, profile, store, onOpen }: { g: Grant; profile: string; store: GrantStore; onOpen: () => void }) {
-  const s = scoreGrant(g, profile);
+export function GrantCard({ g, profile, scoring, store, onOpen }: { g: Grant; profile: string | MatchProfile; scoring?: ScoringOptions | undefined; store: GrantStore; onOpen: () => void }) {
+  const s = scoreGrant(g, profile, scoring);
   const isSaved = store.saved.includes(g.id);
   const isComp = store.compared.includes(g.id);
   return (
@@ -110,11 +119,11 @@ export function GrantCard({ g, profile, store, onOpen }: { g: Grant; profile: st
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <SourceBadge source={g.source} id={g.id} />
             <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", g.status === "Open" ? "bg-secondary text-secondary-foreground" : "bg-muted text-muted-foreground")}>{g.status}</span>
-            {g.source === "official" && <EligibilityBadge level={s.eligibility.level} />}
+            {(g.source === "official" || g.source === "team") && <EligibilityBadge level={s.eligibility.level} />}
           </div>
           <h3 className="font-display text-base font-semibold leading-snug group-hover:text-primary">{g.name}</h3>
           <p className="text-sm text-muted-foreground">{g.funder}</p>
-          {g.source === "official" && s.eligibility.level !== "eligible" && <p className="mt-1 text-xs text-muted-foreground">{s.eligibility.reason}</p>}
+          {(g.source === "official" || g.source === "team") && s.eligibility.level !== "eligible" && <p className="mt-1 text-xs text-muted-foreground">{s.eligibility.reason}</p>}
         </div>
         <ScoreRing value={s.total} />
       </div>
@@ -127,6 +136,7 @@ export function GrantCard({ g, profile, store, onOpen }: { g: Grant; profile: st
         {g.missions.map((m) => (
           <span key={m} className={cn("rounded-md px-2 py-0.5 text-[11px]", s.overlap.includes(m) ? "bg-accent font-semibold text-accent-foreground" : "bg-muted text-muted-foreground")}>{m}</span>
         ))}
+        {s.overlap.filter((m) => !g.missions.includes(m)).map((k) => <span key={k} className="rounded-md bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-foreground">“{k}”</span>)}
       </div>
       {g.status === "Upcoming" && /^\d{4}-\d{2}-\d{2}$/.test(g.deadline) && <p className="mt-3 text-xs text-muted-foreground">Deadline: {niceDate(g.deadline)}</p>}
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t pt-3" onClick={(e) => e.stopPropagation()}>
@@ -143,8 +153,14 @@ export function GrantCard({ g, profile, store, onOpen }: { g: Grant; profile: st
   );
 }
 
-export function GrantDetail({ g, profile, store, onClose }: { g: Grant | null; profile: string; store: GrantStore; onClose: () => void }) {
-  const s = g ? scoreGrant(g, profile) : null;
+export function GrantDetail({ g, profile, scoring, store, onClose, onWrite, onDeleteTeamGrant }: {
+  g: Grant | null; profile: string | MatchProfile; scoring?: ScoringOptions | undefined; store: GrantStore; onClose: () => void;
+  /** Opens the application helper for this grant. */
+  onWrite?: ((g: Grant) => void) | undefined;
+  /** Shown for team-added grants when signed in. */
+  onDeleteTeamGrant?: ((g: Grant) => void) | undefined;
+}) {
+  const s = g ? scoreGrant(g, profile, scoring) : null;
   return (
     <Sheet open={!!g} onOpenChange={(o) => !o && onClose()}>
       <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
@@ -196,9 +212,16 @@ export function GrantDetail({ g, profile, store, onClose }: { g: Grant | null; p
                     {s.cap && <p className="text-xs text-muted-foreground">Capped at {s.cap.limit} because {s.cap.reason}.</p>}
                   </div>
                 </div>
-                <p className="mt-3 text-xs text-muted-foreground">Matching missions: {s.overlap.join(", ") || "none for this profile"}. Scores are estimates to help sort; they are not eligibility decisions.</p>
-                <p className="mt-2 text-xs text-muted-foreground">{scoreRulesText()} {g.currency === "USD" || g.amountKnown === false ? `This grant’s amount is unknown or not in EUR, so it gets the neutral ${SCORE_RULES.funding.unknown} funding points (no exchange rate is assumed).` : ""} {g.source === "official" ? "Mission tags are inferred from keywords in the title and summary." : ""}</p>
+                <p className="mt-3 text-xs text-muted-foreground">Matches for “{typeof profile === "string" ? profile : profile.label}”: {s.overlap.join(", ") || "none"}.{s.sharedTerms.length ? ` Shares these key terms with Kiron’s documents: ${s.sharedTerms.slice(0, 12).join(", ")}.` : ""} Scores are estimates to help sort; they are not eligibility decisions.</p>
+                <p className="mt-2 text-xs text-muted-foreground">{scoreRulesText(scoring?.weights)} {g.currency === "USD" || g.amountKnown === false ? "This grant’s amount is unknown or not in EUR, so it gets the neutral funding points (no exchange rate is assumed)." : ""} {g.source === "official" ? "Mission tags are inferred from keywords in the title and summary." : ""}</p>
               </section>
+              {onWrite && g.source !== "demo" && (
+                <section className="rounded-lg border bg-accent/40 p-4">
+                  <h4 className="mb-1 text-sm font-semibold">Write an application</h4>
+                  <p className="mb-3 text-xs text-muted-foreground">Prepare a letter of interest, concept note or answers for this grant: requirements checklist, outline and a ready prompt for Claude.ai.</p>
+                  <Button size="sm" onClick={() => onWrite(g)}><PenLine className="h-4 w-4" /> Open application helper</Button>
+                </section>
+              )}
               <section className="space-y-3">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Track</h4>
                 <div className="flex flex-wrap gap-2">
@@ -210,7 +233,12 @@ export function GrantDetail({ g, profile, store, onClose }: { g: Grant | null; p
                 {g.url && (
                   <a href={g.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">{sourceOf(g) === "fundsforngos" ? "View listing" : "Official source"} <ExternalLink className="h-3.5 w-3.5" /></a>
                 )}
-                {g.source !== "demo" && g.source !== "official" && (
+                {g.source === "team" && onDeleteTeamGrant && (
+                  <div className="flex flex-wrap gap-2 border-t pt-3">
+                    <Button size="sm" variant="ghost" className="text-destructive" onClick={() => { if (window.confirm("Delete this grant from the team database for everyone?")) { onDeleteTeamGrant(g); onClose(); } }}><Trash2 className="h-4 w-4" /> Delete for the whole team</Button>
+                  </div>
+                )}
+                {g.source !== "demo" && g.source !== "official" && g.source !== "team" && (
                   <div className="flex flex-wrap gap-2 border-t pt-3">
                     {g.source === "user" ? (
                       <Button size="sm" variant="secondary" disabled={!g.url} onClick={() => store.updateGrant(g.id, { source: "verified" })} title={g.url ? "" : "Add an official source URL first"}>
