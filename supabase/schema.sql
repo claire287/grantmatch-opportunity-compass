@@ -164,7 +164,7 @@ grant execute on function public.acquire_source_refresh(text, integer) to servic
 -- Shared settings: fit-score weights, score caps, Kiron's key terms. One row.
 create table if not exists public.team_settings (
   id integer primary key default 1 check (id = 1),
-  weights jsonb not null default '{"mission":50,"eligibility":20,"funding":15,"status":15,"similarity":0}',
+  weights jsonb not null default '{"mission":60,"eligibility":25,"funding":15,"similarity":0}',
   caps jsonb not null default '{"noMission":true,"ineligible":true}',
   kiron_terms jsonb not null default '[]',
   updated_at timestamptz not null default now(),

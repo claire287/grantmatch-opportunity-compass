@@ -12,7 +12,6 @@ const HELP: Record<WeightKey, string> = {
   mission: "How well the grant matches the selected profile’s missions and keywords.",
   eligibility: "Whether a Germany-based nonprofit like Kiron can apply.",
   funding: "Grant size (€50,000+ scores highest; unknown amounts are neutral).",
-  status: "Open now scores higher than upcoming.",
   similarity: "How many of the key terms from Kiron’s uploaded documents appear in the grant.",
 };
 

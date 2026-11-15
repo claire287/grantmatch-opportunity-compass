@@ -7,7 +7,7 @@ const official = (o: Partial<Grant>): Grant => ({ ...demo, id: "eu-TEST-01", sou
 describe("grant scoring", () => {
   it("has maximums that add up to 100", () => {
     const R = SCORE_RULES;
-    expect(R.mission.max + R.eligibility.max + R.funding.max + R.status.max).toBe(100);
+    expect(R.mission.max + R.eligibility.max + R.funding.max).toBe(100);
   });
   it("never shows a part above its maximum, and the parts add up to the subtotal (any grant, any profile)", () => {
     const variants: Partial<Grant>[] = [{}, { missions: [] }, { amount: 10_000_000 }, { status: "Upcoming" }, { id: "gov-1", currency: "USD", region: "North America" }, { id: "fn-1", name: "Community Grant (United Kingdom)" }];
@@ -19,10 +19,10 @@ describe("grant scoring", () => {
       expect(s.total).toBe(s.cap ? Math.min(s.subtotal, s.cap.limit) : s.subtotal);
     }
   });
-  it("gives mission fit 42 for three matching missions, and the full 50 when one is in the title", () => {
+  it("gives mission fit 50 for three matching missions, and the full 60 when one is in the title", () => {
     const three = ["Refugee Support", "Education", "Digital Literacy"];
-    expect(scoreGrant(official({ name: "Partnership call 2027", missions: three }), "all").mission).toBe(42);
-    expect(scoreGrant(official({ name: "Higher education for refugees", missions: three }), "all").mission).toBe(50);
+    expect(scoreGrant(official({ name: "Partnership call 2027", missions: three }), "all").mission).toBe(50);
+    expect(scoreGrant(official({ name: "Higher education for refugees", missions: three }), "all").mission).toBe(60);
   });
   it("ranks a call about the mission above one that only mentions it in the summary", () => {
     const about = official({ name: "Refugee education partnerships", missions: ["Refugee Support"] });
@@ -35,9 +35,10 @@ describe("grant scoring", () => {
     expect(scoreGrant(official({ amountKnown: false }), "all").amount).toBe(8);
     expect(scoreGrant(official({ currency: "USD" }), "all").amount).toBe(8);
   });
-  it("gives 15 status points when open and 8 when upcoming", () => {
-    expect(scoreGrant(official({ status: "Open" }), "all").status).toBe(15);
-    expect(scoreGrant(official({ status: "Upcoming" }), "all").status).toBe(8);
+  it("gives the same fit score whether a grant is open, upcoming or closed", () => {
+    const scores = (["Open", "Upcoming", "Closed"] as const).map((status) => scoreGrant(official({ status }), "all"));
+    expect(new Set(scores.map((s) => s.total)).size).toBe(1);
+    expect(scores[0]!.parts.map((p) => p.key)).not.toContain("status");
   });
   it("scores a strong, eligible EU grant at 100", () => {
     expect(scoreGrant(official({ name: "Digital skills and higher education for refugees", missions: ["Refugee Support", "Education", "Digital Literacy"], amount: 400000, status: "Open" }), "all").total).toBe(100);

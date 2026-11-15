@@ -75,15 +75,16 @@ export const DEMO_GRANTS: Grant[] = raw.map((v, i) => ({
 
 /**
  * Fit score out of 100. Each part earns a fraction of its weight; the default weights below give the
- * score as originally defined (mission 50, eligibility 20, funding 15, status 15). Kiron's team can
+ * score: mission 60, eligibility 25, funding 15. Whether a grant is open is NOT part of fit: status is
+ * shown and filtered separately. Kiron's team can
  * change the weights (normalised to add up to 100). The score, the breakdown bars and the
  * explanation in the app are all generated from these rules, so they cannot disagree.
  */
-export type WeightKey = "mission" | "eligibility" | "funding" | "status" | "similarity";
+export type WeightKey = "mission" | "eligibility" | "funding" | "similarity";
 export type Weights = Record<WeightKey, number>;
-export const DEFAULT_WEIGHTS: Weights = { mission: 50, eligibility: 20, funding: 15, status: 15, similarity: 0 };
+export const DEFAULT_WEIGHTS: Weights = { mission: 60, eligibility: 25, funding: 15, similarity: 0 };
 export const WEIGHT_LABELS: Record<WeightKey, string> = {
-  mission: "Mission fit", eligibility: "Eligibility for Kiron", funding: "Funding size", status: "Status (open now)", similarity: "Similarity to Kiron’s documents",
+  mission: "Mission fit", eligibility: "Eligibility for Kiron", funding: "Funding size", similarity: "Similarity to Kiron’s documents",
 };
 export interface Caps { noMission: boolean; ineligible: boolean }
 export const DEFAULT_CAPS: Caps = { noMission: true, ineligible: true };
@@ -95,7 +96,6 @@ export const SCORE_FRACTIONS = {
   eligibility: { eligible: 1, check: 0.5, ineligible: 0 },
   /** Unknown (or non-EUR) amounts are neutral: many EU and foundation calls don't publish a per-grant amount. */
   funding: { atLeast: 50000, large: 1, small: 1 / 3, unknown: 8 / 15 },
-  status: { open: 1, upcoming: 8 / 15 },
   /** Score caps on the 0–100 scale. */
   noMissionCap: 25,
   ineligibleCap: 10,
@@ -116,10 +116,9 @@ export function normalizeWeights(w: Partial<Weights> | null | undefined): Weight
 
 /** The default rules in points (weights at their defaults). */
 export const SCORE_RULES = {
-  mission: { max: 50, byOverlap: [0, 25, 35, 42] as const, inTitle: 8 },
-  eligibility: { max: 20, eligible: 20, check: 10, ineligible: 0 },
+  mission: { max: 60, byOverlap: [0, 30, 42, 50] as const, inTitle: 10 },
+  eligibility: { max: 25, eligible: 25, check: 13, ineligible: 0 },
   funding: { max: 15, atLeast: 50000, large: 15, small: 5, unknown: 8 },
-  status: { max: 15, open: 15, upcoming: 8 },
   noMissionCap: 25,
   ineligibleCap: 10,
 } as const;
@@ -150,7 +149,6 @@ export interface ScoreBreakdown {
   // Kept for existing callers.
   mission: number;
   amount: number;
-  status: number;
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -183,7 +181,6 @@ export function scoreGrant(g: Grant, profileIn: string | MatchProfile, opts: Sco
   const missionFrac = (F.mission.byMatches[Math.min(3, overlap.length)] ?? 0) + (inTitle && overlap.length ? F.mission.inTitle : 0);
   // No exchange rate is assumed, so only known EUR amounts are compared.
   const fundingFrac = g.amountKnown === false || g.currency === "USD" || !(g.amount > 0) ? F.funding.unknown : g.amount >= F.funding.atLeast ? F.funding.large : F.funding.small;
-  const statusFrac = g.status === "Open" ? F.status.open : g.status === "Upcoming" ? F.status.upcoming : 0;
   const terms = opts.kironTerms ?? [];
   const sharedTerms = W.similarity && terms.length ? terms.filter((t) => hasPhrase(body, t.term)).map((t) => t.term) : [];
   const similarityFrac = similarityFraction(terms, sharedTerms);
@@ -193,7 +190,6 @@ export function scoreGrant(g: Grant, profileIn: string | MatchProfile, opts: Sco
     part("mission", missionFrac),
     part("eligibility", F.eligibility[eligibility.level]),
     part("funding", fundingFrac),
-    part("status", statusFrac),
     part("similarity", similarityFrac),
   ].filter((p) => p.max > 0);
   const subtotal = parts.reduce((n, p) => n + p.points, 0);
@@ -201,7 +197,7 @@ export function scoreGrant(g: Grant, profileIn: string | MatchProfile, opts: Sco
     : caps.noMission && W.mission > 0 && overlap.length === 0 ? { limit: F.noMissionCap, reason: "no mission match for this profile" } : null;
   const total = cap ? Math.min(subtotal, cap.limit) : subtotal;
   const pts = (k: WeightKey) => parts.find((p) => p.key === k)?.points ?? 0;
-  return { total, subtotal, parts, cap: cap && subtotal > cap.limit ? cap : null, overlap, inTitle, eligibility, sharedTerms, mission: pts("mission"), amount: pts("funding"), status: pts("status") };
+  return { total, subtotal, parts, cap: cap && subtotal > cap.limit ? cap : null, overlap, inTitle, eligibility, sharedTerms, mission: pts("mission"), amount: pts("funding") };
 }
 
 /** Share of Kiron's key terms found, weighted; reaching half the weight of the top 10 terms counts as full similarity. */

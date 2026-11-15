@@ -69,10 +69,9 @@ export function scoreRulesText(weights: Partial<Weights> = DEFAULT_WEIGHTS): str
     W.mission && `${WEIGHT_LABELS.mission.toLowerCase()} up to ${W.mission} (${p(F.mission.byMatches[1], W.mission)} for one match, ${p(F.mission.byMatches[2], W.mission)} for two, ${p(F.mission.byMatches[3], W.mission)} for three or more, plus ${p(F.mission.inTitle, W.mission)} if a match is in the title)`,
     W.eligibility && `eligibility for Kiron up to ${W.eligibility} (${p(1, W.eligibility)} can apply, ${p(F.eligibility.check, W.eligibility)} check, 0 likely can't)`,
     W.funding && `funding up to ${W.funding} (${W.funding} for €${F.funding.atLeast.toLocaleString("en")}+, ${p(F.funding.small, W.funding)} below, ${p(F.funding.unknown, W.funding)} when unknown or not in EUR)`,
-    W.status && `status up to ${W.status} (${W.status} open, ${p(F.status.upcoming, W.status)} upcoming)`,
     W.similarity && `similarity to Kiron’s documents up to ${W.similarity} (by how many of Kiron’s key terms appear)`,
   ].filter(Boolean);
-  return `How the score works (out of 100): ${parts.join("; ")}. Grants with no match are capped at ${F.noMissionCap}, and grants Kiron likely can't apply for at ${F.ineligibleCap}, unless the team has switched these caps off.`;
+  return `How the score works (out of 100): ${parts.join("; ")}. Grants with no match are capped at ${F.noMissionCap}, and grants Kiron likely can't apply for at ${F.ineligibleCap}, unless the team has switched these caps off. Whether a grant is open or upcoming does not affect the score.`;
 }
 
 /** "2027-03-05" → "5 Mar 2027"; anything else (e.g. "Not announced") is shown as is. */

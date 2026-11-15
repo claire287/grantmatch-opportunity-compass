@@ -8,19 +8,19 @@ const g: Grant = { id: "eu-X", name: "Digital skills for refugee learners", fund
 
 describe("adjustable weights", () => {
   it("normalises any weights to integers adding up to 100", () => {
-    for (const w of [{ mission: 1, eligibility: 1, funding: 1, status: 0, similarity: 0 }, { mission: 70, eligibility: 70, funding: 0, status: 0, similarity: 10 }, { mission: 3, eligibility: 3, funding: 3, status: 3, similarity: 3 }]) {
+    for (const w of [{ mission: 1, eligibility: 1, funding: 1, similarity: 0 }, { mission: 70, eligibility: 70, funding: 0, similarity: 10 }, { mission: 3, eligibility: 3, funding: 3, similarity: 3 }]) {
       const n = normalizeWeights(w);
       expect(Object.values(n).reduce((a, b) => a + b, 0)).toBe(100);
       expect(Object.values(n).every((v) => Number.isInteger(v) && v >= 0)).toBe(true);
     }
   });
-  it("falls back to the defaults when everything is zero", () => expect(normalizeWeights({ mission: 0, eligibility: 0, funding: 0, status: 0, similarity: 0 })).toEqual(DEFAULT_WEIGHTS));
+  it("falls back to the defaults when everything is zero", () => expect(normalizeWeights({ mission: 0, eligibility: 0, funding: 0, similarity: 0 })).toEqual(DEFAULT_WEIGHTS));
   it("changes the score when the team changes the weights, and the parts still add up", () => {
-    const missionOnly = scoreGrant(g, "all", { weights: { mission: 100, eligibility: 0, funding: 0, status: 0, similarity: 0 } });
+    const missionOnly = scoreGrant(g, "all", { weights: { mission: 100, eligibility: 0, funding: 0, similarity: 0 } });
     expect(missionOnly.parts.map((p) => p.key)).toEqual(["mission"]);
     expect(missionOnly.parts[0]!.max).toBe(100);
     expect(missionOnly.total).toBe(missionOnly.subtotal);
-    const fundingHeavy = scoreGrant({ ...g, amount: 1000 }, "all", { weights: { mission: 10, eligibility: 10, funding: 70, status: 10, similarity: 0 } });
+    const fundingHeavy = scoreGrant({ ...g, amount: 1000 }, "all", { weights: { mission: 15, eligibility: 15, funding: 70, similarity: 0 } });
     expect(fundingHeavy.parts.find((p) => p.key === "funding")!.points).toBe(Math.round(70 / 3));
   });
   it("can switch off the score caps", () => {
