@@ -94,6 +94,7 @@ export function useGrantStore() {
     },
     toggleSaved: (id: string) => { pin(id); setSaved((p) => toggle(p, id)); },
     toggleCompared: (id: string) => { pin(id); setCompared((p) => toggle(p, id)); },
+    clearCompared: () => setCompared([]),
     setStage: (id: string, stage: string) => {
       pin(id);
       setPipeline((p) => { const n = { ...p }; if (stage) n[id] = stage; else delete n[id]; return n; });

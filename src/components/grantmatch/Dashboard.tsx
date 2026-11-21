@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Compass, Star, KanbanSquare, ArrowLeftRight, Search, SlidersHorizontal, Upload, Plus, Menu, Sparkles, ChevronDown, FlaskConical, X, RefreshCw, Bell, Globe, PenLine, FolderUp, Users, Settings2, LogIn, LogOut, Lock } from "lucide-react";
+import { Trash2, Compass, Star, KanbanSquare, ArrowLeftRight, Search, SlidersHorizontal, Upload, Plus, Menu, Sparkles, ChevronDown, FlaskConical, X, RefreshCw, Bell, Globe, PenLine, FolderUp, Users, Settings2, LogIn, LogOut, Lock } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -456,7 +456,7 @@ export function Dashboard() {
             <CompareAdder q={debouncedQ} matches={compareMatches} loading={mounted && compareSearch.isFetching} compared={store.compared} saved={store.grants.filter((g) => store.saved.includes(g.id) && !store.compared.includes(g.id))} score={(g) => score(g).total} onToggle={store.toggleCompared} onOpen={setDetailId} onClear={() => setQ("")} />
           ) : null}
           {view === "compare" ? (
-            results.length ? <Compare grants={results} score={score} onOpen={setDetailId} onRemove={store.toggleCompared} /> : null
+            results.length ? <Compare grants={results} score={score} onOpen={setDetailId} onRemove={store.toggleCompared} onClear={() => { if (window.confirm(`Remove all ${results.length} grants from the comparison?`)) store.clearCompared(); }} /> : null
           ) : results.length === 0 ? (
             <div className="rounded-xl border border-dashed p-12 text-center text-muted-foreground">{mounted && live.isLoading && officialWanted ? "Searching official databases…" : view === "reminders" ? "You aren’t watching any grants yet. Use “Remind me” on an upcoming grant." : "No matching opportunities. Adjust filters or add a grant."}</div>
           ) : view === "pipeline" ? (
@@ -538,7 +538,7 @@ function CompareAdder({ q, matches, loading, compared, saved, score, onToggle, o
           <span className="line-clamp-2 text-sm font-semibold hover:text-primary">{g.name}</span>
           <span className="block truncate text-xs text-muted-foreground">{g.funder} · {fundingAmount(g)} · deadline {niceDate(g.deadline)}</span>
         </button>
-        <Button size="sm" variant={added ? "secondary" : "default"} onClick={() => onToggle(g.id)} aria-label={`${added ? "Remove" : "Add"} ${g.name} ${added ? "from" : "to"} comparison`}>{added ? "Added ✓" : <><Plus className="h-4 w-4" /> Add</>}</Button>
+        <Button size="sm" variant={added ? "outline" : "default"} className={cn(added && "text-destructive hover:text-destructive")} onClick={() => onToggle(g.id)} aria-label={`${added ? "Remove" : "Add"} ${g.name} ${added ? "from" : "to"} comparison`}>{added ? <><X className="h-4 w-4" /> Remove</> : <><Plus className="h-4 w-4" /> Add</>}</Button>
       </li>
     );
   };
@@ -567,7 +567,7 @@ function CompareAdder({ q, matches, loading, compared, saved, score, onToggle, o
   );
 }
 
-function Compare({ grants, score, onOpen, onRemove }: { grants: Grant[]; score: (g: Grant) => ScoreBreakdown; onOpen: (id: string) => void; onRemove: (id: string) => void }) {
+function Compare({ grants, score, onOpen, onRemove, onClear }: { grants: Grant[]; score: (g: Grant) => ScoreBreakdown; onOpen: (id: string) => void; onRemove: (id: string) => void; onClear: () => void }) {
   const scored = grants.map((g) => ({ g, s: score(g) }));
   const best = Math.max(...scored.map((x) => x.s.total));
   const eur = (g: Grant) => (g.currency !== "USD" && g.amountKnown !== false && g.amount > 0 ? g.amount : -1);
@@ -590,7 +590,11 @@ function Compare({ grants, score, onOpen, onRemove }: { grants: Grant[]; score: 
   ];
   return (
     <div className="space-y-2">
-      <p className="text-sm text-muted-foreground">Each column is one grant, side by side with the same width. The fit rows show how the score is built for the selected profile; the best fit and the largest known EUR amount are highlighted. {grants.length < 2 ? "Add another grant with “Compare” to see them next to each other." : ""}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-display text-lg font-semibold">Side by side</h2>
+        <Button size="sm" variant="outline" onClick={onClear}><Trash2 className="h-4 w-4" /> Remove all</Button>
+      </div>
+      <p className="text-sm text-muted-foreground">Each column is one grant, side by side with the same width. Use “Remove” under a grant’s name to take it out. The fit rows show how the score is built for the selected profile; the best fit and the largest known EUR amount are highlighted. {grants.length < 2 ? "Add another grant with “Compare” to see them next to each other." : ""}</p>
       <div className="overflow-x-auto rounded-xl border bg-card shadow-card">
         <table className="w-full table-fixed text-sm" style={{ minWidth: 160 + grants.length * 240 }}>
           <colgroup><col style={{ width: 160 }} />{grants.map((g) => <col key={g.id} />)}</colgroup>
@@ -598,7 +602,7 @@ function Compare({ grants, score, onOpen, onRemove }: { grants: Grant[]; score: 
             {scored.map(({ g }) => (
               <th key={g.id} className="p-3 text-left font-normal">
                 <button onClick={() => onOpen(g.id)} className="line-clamp-3 text-left font-display font-semibold leading-snug hover:text-primary">{g.name}</button>
-                <button onClick={() => onRemove(g.id)} className="mt-1 text-xs text-muted-foreground hover:text-destructive">Remove</button>
+                <Button size="sm" variant="outline" className="mt-2 h-7 text-xs text-destructive hover:text-destructive" onClick={() => onRemove(g.id)} aria-label={`Remove ${g.name} from comparison`}><X className="h-3.5 w-3.5" /> Remove</Button>
               </th>
             ))}
           </tr></thead>
