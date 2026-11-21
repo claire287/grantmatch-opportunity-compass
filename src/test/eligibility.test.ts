@@ -30,7 +30,8 @@ describe("eligibility for a Germany-based nonprofit: listings", () => {
   it("names the host country correctly (Papua New Guinea is not Guinea)", () => expect(fn("Open Call: Canada Fund for Local Initiatives – Papua New Guinea").reason).toContain("Asia-Pacific"));
   it("keeps capitals in nationality reasons", () => expect(fn("Support Program for Egyptian SMEs").reason).toBe("For Egyptian SMEs only."));
   it("marks calls that name Germany as eligible", () => expect(fn("Call for NGOs in Germany, Austria and Poland").level).toBe("eligible"));
-  it("asks to check calls for a developing country (international NGOs sometimes allowed)", () => expect(fn("Call for Proposals: Civil Society Organisations in Kyrgyzstan").level).toBe("check"));
+  it("hides calls for another country's organisations (Kiron is based in Germany)", () => expect(fn("Call for Proposals: Civil Society Organisations in Kyrgyzstan").level).toBe("ineligible"));
+  it("still asks to check calls in the Middle East, where Kiron has run programmes", () => expect(fn("Call for Proposals: Education for refugees in Jordan").level).toBe("check"));
   it("asks to check when no country is stated", () => expect(fn("Applications Open for Restack Open Internet Stack Grants").level).toBe("check"));
 });
 

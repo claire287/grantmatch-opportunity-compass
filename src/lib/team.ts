@@ -39,13 +39,21 @@ const fail = (what: string, error: { message: string } | null) => { if (error) t
 
 // ---- Settings (weights, caps, Kiron's key terms) ------------------------------------------------
 
-export interface TeamSettings { weights: Weights; caps: Caps; kironTerms: KironTerm[]; updatedAt: string | null; updatedBy: string | null }
-/** Status ("open now") used to be part of the fit score; rows saved with the old defaults get the new ones. */
-function fromSaved(w: (Partial<Weights> & { status?: number }) | null | undefined): Weights {
-  if (w && w.mission === 50 && w.eligibility === 20 && w.funding === 15 && w.status === 15 && !w.similarity) return { ...DEFAULT_WEIGHTS };
-  return normalizeWeights(w);
+export interface TeamSettings {
+  weights: Weights; caps: Caps; kironTerms: KironTerm[];
+  /** Kiron's past and current funders. Stored inside the `caps` JSON column so no database change is needed. */
+  donors: string[];
+  updatedAt: string | null; updatedBy: string | null;
 }
-export const DEFAULT_SETTINGS: TeamSettings = { weights: DEFAULT_WEIGHTS, caps: DEFAULT_CAPS, kironTerms: [], updatedAt: null, updatedBy: null };
+type SavedWeights = Partial<Weights> & { status?: number; eligibility?: number };
+/** Status and eligibility used to be part of the fit score; rows saved with an old default get the new defaults. */
+function fromSaved(w: SavedWeights | null | undefined): Weights {
+  const old = (m: number, e: number, f: number, st: number) => w && w.mission === m && w.eligibility === e && w.funding === f && (w.status ?? 0) === st && !w.similarity;
+  if (!w || old(50, 20, 15, 15) || old(60, 25, 15, 0)) return { ...DEFAULT_WEIGHTS };
+  const { status: _s, eligibility: _e, ...rest } = w;
+  return normalizeWeights(rest);
+}
+export const DEFAULT_SETTINGS: TeamSettings = { weights: DEFAULT_WEIGHTS, caps: DEFAULT_CAPS, kironTerms: [], donors: [], updatedAt: null, updatedBy: null };
 
 export function useTeamSettings(enabled: boolean) {
   return useQuery({
@@ -55,8 +63,9 @@ export function useTeamSettings(enabled: boolean) {
       fail("Could not load team settings", error);
       if (!data) return DEFAULT_SETTINGS;
       return {
-        weights: fromSaved(data.weights as Partial<Weights> & { status?: number }),
-        caps: { ...DEFAULT_CAPS, ...(data.caps as Partial<Caps>) },
+        weights: fromSaved(data.weights as SavedWeights),
+        caps: { noMission: (data.caps as { noMission?: boolean } | null)?.noMission ?? DEFAULT_CAPS.noMission },
+        donors: Array.isArray((data.caps as { donors?: unknown } | null)?.donors) ? ((data.caps as { donors: unknown[] }).donors.filter((d) => typeof d === "string") as string[]) : [],
         kironTerms: Array.isArray(data.kiron_terms) ? (data.kiron_terms as unknown as KironTerm[]) : [],
         updatedAt: data.updated_at, updatedBy: data.updated_by,
       };
@@ -67,10 +76,15 @@ export function useTeamSettings(enabled: boolean) {
 export function useSaveSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (s: Partial<Pick<TeamSettings, "weights" | "caps" | "kironTerms">>) => {
-      const row: { id: number; updated_at: string; updated_by: string | null; weights?: Weights; caps?: Caps; kiron_terms?: KironTerm[] } = { id: 1, updated_at: new Date().toISOString(), updated_by: await who() };
+    mutationFn: async (s: Partial<Pick<TeamSettings, "weights" | "caps" | "kironTerms" | "donors">>) => {
+      const row: { id: number; updated_at: string; updated_by: string | null; weights?: Weights; caps?: Caps & { donors: string[] }; kiron_terms?: KironTerm[] } = { id: 1, updated_at: new Date().toISOString(), updated_by: await who() };
       if (s.weights) row.weights = normalizeWeights(s.weights);
-      if (s.caps) row.caps = s.caps;
+      if (s.caps || s.donors) {
+        // Keep whichever of the two the caller didn't change.
+        const { data } = await supabase.from("team_settings").select("caps").eq("id", 1).maybeSingle();
+        const saved = (data?.caps ?? {}) as Partial<Caps> & { donors?: string[] };
+        row.caps = { noMission: s.caps?.noMission ?? saved.noMission ?? DEFAULT_CAPS.noMission, donors: s.donors ?? saved.donors ?? [] };
+      }
       if (s.kironTerms) row.kiron_terms = s.kironTerms;
       const { error } = await supabase.from("team_settings").upsert(row as never);
       fail("Could not save settings", error);

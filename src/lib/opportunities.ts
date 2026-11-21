@@ -3,13 +3,13 @@ import type { Grant } from "./grants";
 import { officialDate } from "./live-grants";
 import { assessEligibility, type EligibilityLevel } from "./eligibility";
 
-export type SourceId = "grants.gov" | "eu-portal" | "de-bund" | "fundsforngos" | "ai-search";
-export const SOURCE_IDS: SourceId[] = ["eu-portal", "de-bund", "fundsforngos", "grants.gov", "ai-search"];
+export type SourceId = "grants.gov" | "eu-portal" | "de-bund" | "fundsforngos" | "foundations" | "ai-search";
+export const SOURCE_IDS: SourceId[] = ["eu-portal", "de-bund", "foundations", "fundsforngos", "grants.gov", "ai-search"];
 export const SOURCE_LABELS: Record<SourceId, string> = {
   "grants.gov": "Grants.gov", "eu-portal": "EU Funding & Tenders Portal", "de-bund": "Förderinfo Bund (German federal)",
-  fundsforngos: "fundsforNGOs", "ai-search": "AI web search",
+  fundsforngos: "fundsforNGOs", foundations: "Foundations directory", "ai-search": "AI web search",
 };
-const PREFIXES: [string, SourceId][] = [["gov-", "grants.gov"], ["eu-", "eu-portal"], ["de-", "de-bund"], ["fn-", "fundsforngos"], ["ai-", "ai-search"]];
+const PREFIXES: [string, SourceId][] = [["gov-", "grants.gov"], ["eu-", "eu-portal"], ["de-", "de-bund"], ["fn-", "fundsforngos"], ["fd-", "foundations"], ["ai-", "ai-search"]];
 
 export interface OpportunityRow {
   id: string;
@@ -36,6 +36,7 @@ export interface OpportunityRow {
   kiron_eligibility?: EligibilityLevel | null;
   kiron_eligibility_reason?: string | null;
   last_seen_at: string;
+  first_seen_at?: string;
   updated_at?: string;
 }
 
@@ -51,6 +52,14 @@ export function toRow(g: Grant, source: SourceId, extra: { changeKey?: string | 
   };
 }
 
+/** Grants.gov uses far-future close dates (e.g. 2076) for programmes that are always open. */
+export function displayDeadline(id: string, deadline: string | null | undefined): string {
+  if (id.startsWith("fd-")) return "Rolling";
+  if (!deadline) return "Not announced";
+  if (/^\d{4}/.test(deadline) && Number(deadline.slice(0, 4)) > new Date().getFullYear() + 8) return "Ongoing";
+  return deadline;
+}
+
 /** Status as of `today`: deadlines pass and confirmed openings arrive between refreshes. */
 export function currentStatus(g: Grant, today = new Date().toISOString().slice(0, 10)): Grant {
   const deadline = /^\d{4}-\d{2}-\d{2}$/.test(g.deadline) ? g.deadline : undefined;
@@ -63,10 +72,11 @@ export function fromRow(r: Partial<OpportunityRow> & Pick<OpportunityRow, "id" |
   return currentStatus({
     id: r.id, name: r.name, funder: r.funder ?? "", region: r.region ?? "Global", missions: r.missions ?? [], type: r.type ?? "Government",
     amount: Number(r.amount ?? 0), amountKnown: !!r.amount_known, currency: r.currency === "USD" ? "USD" : "EUR",
-    status: r.status ?? "Open", deadline: r.deadline ?? "Not announced", opensOn: r.opens_on ?? undefined,
+    status: r.status ?? "Open", deadline: displayDeadline(r.id, r.deadline), opensOn: r.opens_on ?? undefined,
     openingEstimated: !!r.opening_estimated, url: r.url ?? "", eligibility: r.eligibility || "See the official notice for eligibility.",
     description: r.description || undefined, programme: r.programme ?? undefined, source: "official",
     fetchedAt: r.updated_at ?? r.last_seen_at ?? undefined,
+    firstSeenAt: r.first_seen_at ?? undefined,
   });
 }
 

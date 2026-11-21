@@ -8,25 +8,27 @@ const g: Grant = { id: "eu-X", name: "Digital skills for refugee learners", fund
 
 describe("adjustable weights", () => {
   it("normalises any weights to integers adding up to 100", () => {
-    for (const w of [{ mission: 1, eligibility: 1, funding: 1, similarity: 0 }, { mission: 70, eligibility: 70, funding: 0, similarity: 10 }, { mission: 3, eligibility: 3, funding: 3, similarity: 3 }]) {
+    for (const w of [{ mission: 1, relationship: 1, funding: 1, similarity: 0 }, { mission: 70, relationship: 70, funding: 0, similarity: 10 }, { mission: 3, relationship: 3, funding: 3, similarity: 3 }]) {
       const n = normalizeWeights(w);
       expect(Object.values(n).reduce((a, b) => a + b, 0)).toBe(100);
       expect(Object.values(n).every((v) => Number.isInteger(v) && v >= 0)).toBe(true);
     }
   });
-  it("falls back to the defaults when everything is zero", () => expect(normalizeWeights({ mission: 0, eligibility: 0, funding: 0, similarity: 0 })).toEqual(DEFAULT_WEIGHTS));
+  it("falls back to the defaults when everything is zero", () => expect(normalizeWeights({ mission: 0, relationship: 0, funding: 0, similarity: 0 })).toEqual(DEFAULT_WEIGHTS));
   it("changes the score when the team changes the weights, and the parts still add up", () => {
-    const missionOnly = scoreGrant(g, "all", { weights: { mission: 100, eligibility: 0, funding: 0, similarity: 0 } });
+    const missionOnly = scoreGrant(g, "all", { weights: { mission: 100, relationship: 0, funding: 0, similarity: 0 } });
     expect(missionOnly.parts.map((p) => p.key)).toEqual(["mission"]);
     expect(missionOnly.parts[0]!.max).toBe(100);
     expect(missionOnly.total).toBe(missionOnly.subtotal);
-    const fundingHeavy = scoreGrant({ ...g, amount: 1000 }, "all", { weights: { mission: 15, eligibility: 15, funding: 70, similarity: 0 } });
+    const fundingHeavy = scoreGrant({ ...g, amount: 1000 }, "all", { weights: { mission: 30, relationship: 0, funding: 70, similarity: 0 } });
     expect(fundingHeavy.parts.find((p) => p.key === "funding")!.points).toBe(Math.round(70 / 3));
   });
   it("can switch off the score caps", () => {
     const off = { ...g, missions: [], name: "Grid upgrades", description: "" };
     expect(scoreGrant(off, "all").total).toBeLessThanOrEqual(25);
-    expect(scoreGrant(off, "all", { caps: { noMission: false } }).total).toBeGreaterThan(25);
+    const w = { mission: 50, funding: 50, relationship: 0, similarity: 0 };
+    expect(scoreGrant(off, "all", { weights: w }).total).toBe(25);
+    expect(scoreGrant(off, "all", { weights: w, caps: { noMission: false } }).total).toBeGreaterThan(25);
   });
 });
 
@@ -49,9 +51,10 @@ describe("similarity to Kiron's documents", () => {
     expect(terms).not.toContain("the");
     expect(terms).not.toContain("kiron");
   });
-  it("adds similarity points only when the team gives it a weight", () => {
+  it("adds similarity points only when there are Kiron documents and the part has a weight", () => {
     const kironTerms = extractKeyTerms(docs);
-    expect(scoreGrant(g, "all", { kironTerms }).parts.some((p) => p.key === "similarity")).toBe(false);
+    expect(scoreGrant(g, "all").parts.some((p) => p.key === "similarity")).toBe(false);
+    expect(scoreGrant(g, "all", { kironTerms, weights: { ...DEFAULT_WEIGHTS, similarity: 0 } }).parts.some((p) => p.key === "similarity")).toBe(false);
     const s = scoreGrant(g, "all", { kironTerms, weights: { ...DEFAULT_WEIGHTS, similarity: 20 } });
     expect(s.parts.find((p) => p.key === "similarity")!.points).toBeGreaterThan(0);
     expect(s.sharedTerms).toEqual(expect.arrayContaining(["online learning"]));
@@ -126,5 +129,53 @@ describe("application helper", () => {
     expect(c.overWords).toBe(false); expect(c.placeholders).toBe(1);
     expect(c.unaddressed).toEqual(["How will you measure success?"]);
     expect(checkDraft("word ".repeat(501), input.limits, []).overWords).toBe(true);
+  });
+});
+
+import { forMinors, needsConsortium, assessEligibility } from "@/lib/eligibility";
+import { newness } from "@/lib/newness";
+import { diversify } from "@/lib/diversify";
+import { parseWeightsText, suggestWeights } from "@/lib/weight-suggestion";
+import { foundationGrants } from "@/lib/sources/foundations";
+import { displayDeadline } from "@/lib/opportunities";
+
+describe("Frankie's feedback", () => {
+  it("hides calls for children and schools (Kiron works with adults)", () => {
+    const kids = { ...g, name: "The effective use of artificial intelligence in learning environments in pre-primary and primary education" };
+    expect(forMinors(kids)).toBe(true);
+    expect(assessEligibility(kids).level).toBe("ineligible");
+    expect(forMinors({ ...g, description: "Support for refugee women and children" })).toBe(false);
+    expect(forMinors(g)).toBe(false);
+  });
+  it("flags calls that need a consortium", () => {
+    expect(needsConsortium({ ...g, id: "eu-HORIZON-CL2-2026-01-TRANSFO-08-RIA" })).toBeTruthy();
+    expect(needsConsortium({ ...g, description: "Proposals must be submitted by a consortium of at least three legal entities." })).toBeTruthy();
+    expect(needsConsortium(g)).toBeNull();
+  });
+  it("adds foundations that a Berlin nonprofit can apply to, with rolling deadlines", () => {
+    const f = foundationGrants("2026-11-21T00:00:00Z");
+    expect(f.length).toBeGreaterThanOrEqual(6);
+    for (const x of f) { expect(x.type).toBe("Foundation"); expect(x.url).toMatch(/^https:\/\//); expect(assessEligibility(x).level).toBe("eligible"); }
+    expect(displayDeadline("fd-x", null)).toBe("Rolling");
+    expect(displayDeadline("gov-1", "2076-10-15")).toBe("Ongoing");
+    expect(displayDeadline("gov-1", "2027-01-15")).toBe("2027-01-15");
+  });
+  it("mixes funder types in the ranking without changing scores", () => {
+    const mk = (id: string, type: string, s: number) => ({ g: { ...g, id, type }, s });
+    const out = diversify([mk("eu-1", "Multilateral", 90), mk("eu-2", "Multilateral", 89), mk("eu-3", "Multilateral", 88), mk("fn-1", "Foundation", 85), mk("eu-4", "Multilateral", 60)]);
+    expect(out.map((x) => x.g.id)).toEqual(["eu-1", "eu-2", "fn-1", "eu-3", "eu-4"]);
+  });
+  it("labels calls that opened recently", () => {
+    expect(newness({ ...g, opensOn: "2026-11-18", openingEstimated: false }, "2026-11-21")?.label).toBe("Opened 3 days ago");
+    expect(newness({ ...g, opensOn: "2026-09-01", openingEstimated: false }, "2026-11-21")).toBeNull();
+    expect(newness({ ...g, id: "fn-1", firstSeenAt: "2026-11-20T10:00:00Z" }, "2026-11-21")?.label).toBe("New 1 day ago");
+    expect(newness({ ...g, id: "fn-1", firstSeenAt: "2026-11-08T10:00:00Z" }, "2026-11-21")).toBeNull();
+  });
+  it("suggests weights and reads Claude's answer back", () => {
+    const s = suggestWeights("larger", { terms: false, donors: false });
+    expect(Object.values(s.weights).reduce((a, b) => a + b, 0)).toBe(100);
+    expect(s.used.similarity).toBe(0);
+    expect(parseWeightsText("Some advice…\nWEIGHTS: mission=55, funding=25, relationship=10, similarity=10")).toEqual({ mission: 55, funding: 25, relationship: 10, similarity: 10 });
+    expect(parseWeightsText("no numbers here")).toBeNull();
   });
 });

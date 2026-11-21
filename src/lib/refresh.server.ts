@@ -7,6 +7,8 @@ import { fetchEuGrants } from "./sources/eu-portal";
 import { fetchAiGrants } from "./sources/ai-search";
 import { fetchGermanFederal } from "./sources/german-federal";
 import { fetchFundsForNgos } from "./sources/fundsforngos";
+import { foundationGrants } from "./sources/foundations";
+import { assessEligibility } from "./eligibility";
 import { fetchGrantsGovDetail, grantsGovChangeKey, grantsGovListing, searchAllGrantsGov } from "./sources/grants-gov";
 import { inferMissions } from "./live-grants";
 import { currentStatus, fromRow, toRow, type OpportunityRow, type SourceId } from "./opportunities";
@@ -132,6 +134,7 @@ const ACCUMULATING: SourceId[] = ["ai-search", "fundsforngos", "de-bund"];
 const STATUS_LABELS: Partial<Record<SourceId, string>> = {
   "de-bund": "Förderinfo Bund (German federal calls)",
   fundsforngos: "fundsforNGOs (foundations & agencies worldwide)",
+  foundations: "Foundations directory (rolling applications, checked by hand)",
   "ai-search": "AI web search (foundations & national calls)",
 };
 
@@ -140,6 +143,45 @@ async function refreshFeed(admin: Admin, source: SourceId, seenAt: string, log: 
   await upsertRows(admin, grants.map((g) => toRow(g, source, { detailFetchedAt: seenAt, seenAt })));
   const { count } = await admin.from("opportunities").select("id", { count: "exact", head: true }).eq("source", source).neq("status", "Closed");
   return { count: count ?? grants.length };
+}
+
+async function refreshFoundations(admin: Admin, seenAt: string, log: (m: string) => void) {
+  const grants = foundationGrants(seenAt);
+  await upsertRows(admin, grants.map((g) => toRow(g, "foundations", { detailFetchedAt: seenAt, seenAt })));
+  log(`Foundations directory: ${grants.length} foundations`);
+  return { count: grants.length };
+}
+
+const REASSESS_COLUMNS = "id,source,name,funder,programme,region,missions,type,amount,amount_known,currency,status,opens_on,opening_estimated,deadline,url,eligibility,description,kiron_eligibility,kiron_eligibility_reason,last_seen_at";
+
+/**
+ * Re-applies the current eligibility rules to every stored listing, so a rule change (or rows saved
+ * before the eligibility columns existed) reaches listings a source no longer returns.
+ */
+export async function reassessStored(admin: Admin, log: (m: string) => void = () => {}): Promise<number> {
+  const changes = new Map<string, { level: string; reason: string; ids: string[] }>();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await admin.from("opportunities").select(REASSESS_COLUMNS).range(from, from + 999);
+    if (error) { log(`Reassess skipped: ${error.message}`); return 0; }
+    for (const row of (data ?? []) as unknown as OpportunityRow[]) {
+      const e = assessEligibility(fromRow(row));
+      if (row.kiron_eligibility === e.level && row.kiron_eligibility_reason === e.reason) continue;
+      const key = `${e.level}|${e.reason}`;
+      const c = changes.get(key) ?? { level: e.level, reason: e.reason, ids: [] };
+      c.ids.push(row.id); changes.set(key, c);
+    }
+    if (!data || data.length < 1000) break;
+  }
+  let n = 0;
+  for (const c of changes.values()) {
+    for (let i = 0; i < c.ids.length; i += 200) {
+      const ids = c.ids.slice(i, i + 200);
+      const { error } = await admin.from("opportunities").update({ kiron_eligibility: c.level, kiron_eligibility_reason: c.reason } as never).in("id", ids);
+      if (!error) n += ids.length;
+    }
+  }
+  log(`Eligibility re-checked: ${n} stored listings updated to the current rules`);
+  return n;
 }
 
 async function tidy(admin: Admin, source: SourceId, seenAt: string) {
@@ -154,7 +196,7 @@ async function tidy(admin: Admin, source: SourceId, seenAt: string) {
 
 export async function refreshAllSources(admin: Admin, options: RefreshOptions = {}): Promise<SourceResult[]> {
   const log = options.log ?? (() => {});
-  const sources = options.sources ?? (["eu-portal", "de-bund", "fundsforngos", "grants.gov", "ai-search"] as SourceId[]);
+  const sources = options.sources ?? (["eu-portal", "de-bund", "foundations", "fundsforngos", "grants.gov", "ai-search"] as SourceId[]);
   const results: SourceResult[] = [];
   for (const source of sources) {
     if (source === "ai-search" && !options.anthropicApiKey) { log("ai-search: skipped (no ANTHROPIC_API_KEY set; optional)"); continue; }
@@ -169,6 +211,7 @@ export async function refreshAllSources(admin: Admin, options: RefreshOptions = 
     try {
       const r = source === "eu-portal" ? await refreshEu(admin, seenAt, log)
         : source === "ai-search" ? await refreshAi(admin, seenAt, options, log)
+        : source === "foundations" ? await refreshFoundations(admin, seenAt, log)
         : source === "de-bund" || source === "fundsforngos" ? await refreshFeed(admin, source, seenAt, log)
         : await refreshGrantsGov(admin, seenAt, options.grantsGovDetailLimit ?? 400, log);
       await tidy(admin, source, seenAt);
@@ -181,5 +224,6 @@ export async function refreshAllSources(admin: Admin, options: RefreshOptions = 
       results.push({ source, ok: false, count: 0, error: message });
     }
   }
+  if (!options.sources) await reassessStored(admin, log);
   return results;
 }

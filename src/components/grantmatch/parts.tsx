@@ -1,13 +1,14 @@
 import { useState } from "react";
-import { BadgeCheck, FlaskConical, Sparkles, UserPen, Star, ArrowLeftRight, ExternalLink, Trash2, Globe, Bell, CalendarPlus, Users, PenLine } from "lucide-react";
+import { Handshake, Building2, BadgeCheck, FlaskConical, Sparkles, UserPen, Star, ArrowLeftRight, ExternalLink, Trash2, Globe, Bell, CalendarPlus, Users, PenLine } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { MISSIONS, REGIONS, SCORE_FRACTIONS, STAGES, STATUSES, TYPES, DEFAULT_WEIGHTS, WEIGHT_LABELS, fundingAmount, normalizeWeights, scoreGrant, type Grant, type MatchProfile, type ScoringOptions, type Source, type Weights } from "@/lib/grants";
-import { APPLICANT_DESCRIPTION, ELIGIBILITY_LABELS, type EligibilityLevel } from "@/lib/eligibility";
+import { MISSIONS, REGIONS, SCORE_FRACTIONS, STAGES, STATUSES, TYPES, DEFAULT_WEIGHTS, WEIGHT_LABELS, effectiveWeights, fundingAmount, normalizeWeights, scoreGrant, type Grant, type MatchProfile, type ScoringOptions, type Source, type Weights } from "@/lib/grants";
+import { APPLICANT_DESCRIPTION, ELIGIBILITY_LABELS, needsConsortium, type EligibilityLevel } from "@/lib/eligibility";
+import { newness } from "@/lib/newness";
 import { openingCalendar } from "@/lib/live-grants";
 import { SOURCE_LABELS, sourceOf } from "@/lib/opportunities";
 import { cn } from "@/lib/utils";
@@ -22,6 +23,8 @@ export function SourceBadge({ source, id, className }: { source: Source; id?: st
     team: { icon: Users, label: "Added by Kiron team", cls: "bg-accent text-accent-foreground border-border" },
     official: official === "ai-search"
       ? { icon: Sparkles, label: "Found by AI search · verify", cls: "bg-muted text-foreground border-border" }
+      : official === "foundations"
+      ? { icon: Building2, label: "Foundations directory", cls: "bg-verified-soft text-verified-foreground border-verified/40" }
       : official === "fundsforngos"
       ? { icon: Globe, label: "Via fundsforNGOs · verify", cls: "bg-muted text-foreground border-border" }
       : { icon: Globe, label: official === "eu-portal" ? "Official · EU portal" : official === "grants.gov" ? "Official · Grants.gov" : official === "de-bund" ? "Official · German federal" : "Official source", cls: "bg-verified-soft text-verified-foreground border-verified/40" },
@@ -57,25 +60,47 @@ const ELIG_STYLE: Record<EligibilityLevel, string> = {
   check: "bg-amber-50 text-amber-900 border-amber-300 dark:bg-amber-950 dark:text-amber-100 dark:border-amber-700",
   ineligible: "bg-destructive/10 text-destructive border-destructive/40",
 };
+/** "New", "Opened 3 days ago", "Partners needed" and "Past funder" labels. */
+export function ExtraBadges({ g, knownFunder }: { g: Grant; knownFunder?: string | null | undefined }) {
+  const n = g.source === "official" ? newness(g) : null;
+  const consortium = g.source === "official" || g.source === "team" ? needsConsortium(g) : null;
+  return (
+    <>
+      {n && <span className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary"><Bell className="h-3 w-3" />{n.label}</span>}
+      {knownFunder && <span className="inline-flex items-center gap-1 rounded-full border border-verified/40 bg-verified-soft px-2 py-0.5 text-[11px] font-semibold text-verified-foreground" title={`On Kiron’s donor list: ${knownFunder}`}><Handshake className="h-3 w-3" />Kiron funder</span>}
+      {consortium && <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground" title={consortium}><Users className="h-3 w-3" />Partners needed</span>}
+    </>
+  );
+}
+
+/** Opening date, saying so when an estimated (forecast) date has passed without the call being posted. */
+export function openingText(g: Grant): string {
+  if (g.openingEstimated && g.opensOn && /^\d{4}-\d{2}-\d{2}$/.test(g.opensOn) && g.opensOn < new Date().toISOString().slice(0, 10)) return `Expected ${niceDate(g.opensOn)} – not posted yet`;
+  return niceDate(g.opensOn);
+}
+
 export function EligibilityBadge({ level, className }: { level: EligibilityLevel; className?: string }) {
   return <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold", ELIG_STYLE[level], className)}>{ELIGIBILITY_LABELS[level]}</span>;
 }
 
 /** Plain-language score rules, generated from the current weights so the text always matches the maths. */
-export function scoreRulesText(weights: Partial<Weights> = DEFAULT_WEIGHTS): string {
-  const W = normalizeWeights(weights), F = SCORE_FRACTIONS;
+export function scoreRulesText(weights: Partial<Weights> = DEFAULT_WEIGHTS, has: { terms: boolean; donors: boolean } = { terms: false, donors: false }): string {
+  const W = effectiveWeights(weights, has), F = SCORE_FRACTIONS;
   const p = (frac: number, w: number) => Math.round(frac * w);
   const parts = [
     W.mission && `${WEIGHT_LABELS.mission.toLowerCase()} up to ${W.mission} (${p(F.mission.byMatches[1], W.mission)} for one match, ${p(F.mission.byMatches[2], W.mission)} for two, ${p(F.mission.byMatches[3], W.mission)} for three or more, plus ${p(F.mission.inTitle, W.mission)} if a match is in the title)`,
-    W.eligibility && `eligibility for Kiron up to ${W.eligibility} (${p(1, W.eligibility)} can apply, ${p(F.eligibility.check, W.eligibility)} check, 0 likely can't)`,
     W.funding && `funding up to ${W.funding} (${W.funding} for €${F.funding.atLeast.toLocaleString("en")}+, ${p(F.funding.small, W.funding)} below, ${p(F.funding.unknown, W.funding)} when unknown or not in EUR)`,
+    W.relationship && `${W.relationship} if the funder is on Kiron’s donor list`,
     W.similarity && `similarity to Kiron’s documents up to ${W.similarity} (by how many of Kiron’s key terms appear)`,
   ].filter(Boolean);
-  return `How the score works (out of 100): ${parts.join("; ")}. Grants with no match are capped at ${F.noMissionCap}, and grants Kiron likely can't apply for at ${F.ineligibleCap}, unless the team has switched these caps off. Whether a grant is open or upcoming does not affect the score.`;
+  const off = [!has.donors && normalizeWeights(weights).relationship ? "the donor list" : "", !has.terms && normalizeWeights(weights).similarity ? "Kiron’s documents" : ""].filter(Boolean);
+  return `How the score works (out of 100): ${parts.join("; ")}. Grants with no match are capped at ${F.noMissionCap} unless the team has switched this off.${off.length ? ` Parts that need ${off.join(" and ")} count once the team adds them; until then the other parts are scaled up.` : ""} The score is about fit only: whether a grant is open, and eligibility, are shown separately and don’t change it.`;
 }
 
 /** "2027-03-05" → "5 Mar 2027"; anything else (e.g. "Not announced") is shown as is. */
 export function niceDate(value?: string): string {
+  if (value === "Rolling") return "Rolling – apply any time";
+  if (value === "Ongoing") return "Ongoing (no fixed deadline)";
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return value || "Not announced";
   return new Date(`${value}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
@@ -119,6 +144,7 @@ export function GrantCard({ g, profile, scoring, store, onOpen }: { g: Grant; pr
             <SourceBadge source={g.source} id={g.id} />
             <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", g.status === "Open" ? "bg-secondary text-secondary-foreground" : "bg-muted text-muted-foreground")}>{g.status}</span>
             {(g.source === "official" || g.source === "team") && <EligibilityBadge level={s.eligibility.level} />}
+            <ExtraBadges g={g} knownFunder={s.knownFunder} />
           </div>
           <h3 className="font-display text-base font-semibold leading-snug group-hover:text-primary">{g.name}</h3>
           <p className="text-sm text-muted-foreground">{g.funder}</p>
@@ -129,7 +155,7 @@ export function GrantCard({ g, profile, scoring, store, onOpen }: { g: Grant; pr
       <dl className="mt-4 grid grid-cols-3 gap-2 text-xs">
         <div><dt className="text-muted-foreground">{g.source === "official" && (sourceOf(g) === "eu-portal" || sourceOf(g) === "grants.gov") ? "Award ceiling" : "Amount"}</dt><dd className="font-semibold">{fundingAmount(g)}</dd></div>
         <div><dt className="text-muted-foreground">Region</dt><dd className="font-semibold">{g.region}</dd></div>
-        <div><dt className="text-muted-foreground">{g.status === "Upcoming" ? (g.openingEstimated ? "Expected opening" : "Opens") : "Deadline"}</dt><dd className="font-semibold">{g.status === "Upcoming" ? niceDate(g.opensOn) : niceDate(g.deadline)}</dd></div>
+        <div><dt className="text-muted-foreground">{g.status === "Upcoming" ? (g.openingEstimated ? "Expected opening" : "Opens") : "Deadline"}</dt><dd className="font-semibold">{g.status === "Upcoming" ? openingText(g) : niceDate(g.deadline)}</dd></div>
       </dl>
       <div className="mt-3 flex flex-wrap gap-1.5">
         {g.missions.map((m) => (
@@ -166,7 +192,7 @@ export function GrantDetail({ g, profile, scoring, store, onClose, onWrite, onDe
         {g && s && (
           <>
             <SheetHeader className="text-left">
-              <SourceBadge source={g.source} id={g.id} className="w-fit" />
+              <div className="flex flex-wrap gap-2"><SourceBadge source={g.source} id={g.id} className="w-fit" /><ExtraBadges g={g} knownFunder={s.knownFunder} /></div>
               <SheetTitle className="font-display text-xl">{g.name}</SheetTitle>
               <SheetDescription>{g.funder}{g.programme ? ` · ${g.programme}` : ""}</SheetDescription>
             </SheetHeader>
@@ -184,8 +210,9 @@ export function GrantDetail({ g, profile, scoring, store, onClose, onWrite, onDe
                   <div><dt className="text-muted-foreground">Funding type</dt><dd className="font-semibold">{g.type}</dd></div>
                   <div><dt className="text-muted-foreground">Deadline</dt><dd className="font-semibold">{niceDate(g.deadline)}</dd></div>
                   <div><dt className="text-muted-foreground">Region</dt><dd className="font-semibold">{g.region}</dd></div>
-                  <div><dt className="text-muted-foreground">{g.openingEstimated ? "Expected opening" : "Opening date"}</dt><dd className="font-semibold">{niceDate(g.opensOn)}</dd></div>
+                  <div><dt className="text-muted-foreground">{g.openingEstimated ? "Expected opening" : "Opening date"}</dt><dd className="font-semibold">{openingText(g)}</dd></div>
                 </dl>
+                {needsConsortium(g) && <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"><b>Partners needed:</b> {needsConsortium(g)} These applications are usually long; check the call before investing time.</p>}
                 {g.fetchedAt && <p className="mt-2 text-xs text-muted-foreground">Source checked: {new Date(g.fetchedAt).toLocaleString()}{sourceOf(g) ? ` · ${SOURCE_LABELS[sourceOf(g)!]}` : ""}. {sourceOf(g) === "grants.gov" ? "U.S. federal funding; eligibility outside the U.S. is not implied." : sourceOf(g) === "eu-portal" ? "EU funding; most calls are open to organisations in EU Member States, but each call sets its own rules." : sourceOf(g) === "de-bund" ? "German federal funding announcement (in German); the binding version is published in the Bundesanzeiger." : sourceOf(g) === "fundsforngos" ? "Listed on fundsforNGOs, a free aggregator of NGO calls. Open the listing to find the funder's own page and confirm deadline, amount and eligibility there." : sourceOf(g) === "ai-search" ? "Found by an AI web search, not an official database. The link goes to the funder's own page; confirm the deadline, amount and eligibility there before relying on them." : ""}</p>}
                 {g.openingEstimated && <p className="mt-2 text-xs text-muted-foreground">Forecast dates are estimates and may change; an expected date alone does not mean applications are open.</p>}
               </section>
@@ -211,8 +238,8 @@ export function GrantDetail({ g, profile, scoring, store, onClose, onWrite, onDe
                     {s.cap && <p className="text-xs text-muted-foreground">Capped at {s.cap.limit} because {s.cap.reason}.</p>}
                   </div>
                 </div>
-                <p className="mt-3 text-xs text-muted-foreground">Matches for “{typeof profile === "string" ? profile : profile.label}”: {s.overlap.join(", ") || "none"}.{s.sharedTerms.length ? ` Shares these key terms with Kiron’s documents: ${s.sharedTerms.slice(0, 12).join(", ")}.` : ""} Scores are estimates to help sort; they are not eligibility decisions.</p>
-                <p className="mt-2 text-xs text-muted-foreground">{scoreRulesText(scoring?.weights)} {g.currency === "USD" || g.amountKnown === false ? "This grant’s amount is unknown or not in EUR, so it gets the neutral funding points (no exchange rate is assumed)." : ""} {g.source === "official" ? "Mission tags are inferred from keywords in the title and summary." : ""}</p>
+                <p className="mt-3 text-xs text-muted-foreground">Matches for “{typeof profile === "string" ? profile : profile.label}”: {s.overlap.join(", ") || "none"}.{s.sharedTerms.length ? ` Shares these key terms with Kiron’s documents: ${s.sharedTerms.slice(0, 12).join(", ")}.` : ""}{s.knownFunder ? ` Funder on Kiron’s donor list: ${s.knownFunder}.` : ""} Scores are estimates to help sort; they are not eligibility decisions.</p>
+                <p className="mt-2 text-xs text-muted-foreground">{scoreRulesText(scoring?.weights, { terms: !!scoring?.kironTerms?.length, donors: !!scoring?.donors?.length })} {g.currency === "USD" || g.amountKnown === false ? "This grant’s amount is unknown or not in EUR, so it gets the neutral funding points (no exchange rate is assumed)." : ""} {g.source === "official" ? "Mission tags are inferred from keywords in the title and summary." : ""}</p>
               </section>
               {onWrite && g.source !== "demo" && (
                 <section className="rounded-lg border bg-accent/40 p-4">

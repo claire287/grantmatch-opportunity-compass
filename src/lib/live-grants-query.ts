@@ -1,5 +1,5 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
-import { getFundingSources, getOfficialFundingByIds, searchOfficialFunding, type FundingSearchInput } from "./live-grants.functions";
+import { getFundingSources, getOfficialFundingByIds, getRecentlyOpened, searchOfficialFunding, type FundingSearchInput } from "./live-grants.functions";
 
 // The database is refreshed every 4 hours; the open dashboard re-checks every 15 minutes.
 const RECHECK_MS = 15 * 60 * 1000;
@@ -18,5 +18,10 @@ export const officialByIdsQuery = (ids: string[]) => queryOptions({
 
 export const fundingSourcesQuery = queryOptions({
   queryKey: ["funding-sources"], queryFn: () => getFundingSources(),
+  staleTime: RECHECK_MS, refetchInterval: RECHECK_MS, retry: 1,
+});
+
+export const recentlyOpenedQuery = queryOptions({
+  queryKey: ["recently-opened"], queryFn: () => getRecentlyOpened(),
   staleTime: RECHECK_MS, refetchInterval: RECHECK_MS, retry: 1,
 });

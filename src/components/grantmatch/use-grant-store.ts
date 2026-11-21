@@ -61,7 +61,7 @@ export function useGrantStore() {
   }, []);
 
   const setLive = useCallback((list: Grant[]) => {
-    live.current = new Map(list.map((g) => [g.id, g]));
+    for (const g of list) live.current.set(g.id, g);
   }, []);
 
   /** Replace kept copies of official grants with their latest versions. */

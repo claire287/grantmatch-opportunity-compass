@@ -164,8 +164,9 @@ grant execute on function public.acquire_source_refresh(text, integer) to servic
 -- Shared settings: fit-score weights, score caps, Kiron's key terms. One row.
 create table if not exists public.team_settings (
   id integer primary key default 1 check (id = 1),
-  weights jsonb not null default '{"mission":60,"eligibility":25,"funding":15,"similarity":0}',
-  caps jsonb not null default '{"noMission":true,"ineligible":true}',
+  weights jsonb not null default '{"mission":60,"funding":20,"relationship":10,"similarity":10}',
+  -- Also holds the donor list: {"noMission": true, "donors": ["Avery Dennison Foundation", ...]}
+  caps jsonb not null default '{"noMission":true,"donors":[]}',
   kiron_terms jsonb not null default '[]',
   updated_at timestamptz not null default now(),
   updated_by text

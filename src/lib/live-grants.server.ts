@@ -78,7 +78,7 @@ export async function searchFunding(p: SearchParams): Promise<SearchResult> {
 /** Current versions of specific official grants (saved, watched or in the pipeline). */
 export async function fundingByIds(ids: string[]): Promise<Grant[]> {
   const client = publicClient();
-  const wanted = [...new Set(ids)].filter((id) => /^(gov|eu|de|fn|ai)-/.test(id)).slice(0, 500);
+  const wanted = [...new Set(ids)].filter((id) => /^(gov|eu|de|fn|fd|ai)-/.test(id)).slice(0, 500);
   if (!client || !wanted.length) return [];
   const { data, error } = await client.from("opportunities").select("*").in("id", wanted);
   if (error) return [];
@@ -94,4 +94,32 @@ export async function sourceStatuses(): Promise<{ sources: SourceStatus[]; error
     sources: (data ?? []).map((s) => ({ source: s.source as SourceId, label: s.label, refreshedAt: s.refreshed_at, count: s.item_count, error: s.last_error })),
     error: null,
   };
+}
+
+/** The first refresh loaded everything at once; listings first seen then aren't "new". */
+export const INITIAL_IMPORT_UNTIL = "2026-11-09T00:00:00Z";
+export const NEW_WINDOW_DAYS = 14;
+
+/**
+ * Calls that opened recently (official opening date in the last two weeks) or were newly listed by a
+ * source in that time. Only open calls a Germany-based nonprofit may be able to apply to.
+ */
+export async function recentlyOpened(limit = 80): Promise<{ grants: Grant[]; error: string | null }> {
+  const client = publicClient();
+  if (!client) return { grants: [], error: NOT_CONFIGURED };
+  const today = new Date().toISOString().slice(0, 10);
+  const since = new Date(Date.now() - NEW_WINDOW_DAYS * 86400000);
+  const sinceDay = since.toISOString().slice(0, 10);
+  const firstSeenSince = new Date(Math.max(since.getTime(), Date.parse(INITIAL_IMPORT_UNTIL))).toISOString();
+  const base = () => client.from("opportunities").select("*").eq("status", "Open").neq("kiron_eligibility", "ineligible").or(`deadline.is.null,deadline.gte.${today}`);
+  const [opened, listed] = await Promise.all([
+    base().gte("opens_on", sinceDay).lte("opens_on", today).order("opens_on", { ascending: false }).limit(limit),
+    // Sources without an opening date: when the listing first appeared.
+    base().is("opens_on", null).gte("first_seen_at", firstSeenSince).order("first_seen_at", { ascending: false }).limit(limit),
+  ]);
+  if (opened.error && listed.error) return { grants: [], error: "Could not load new calls right now." };
+  const rows = [...(opened.data ?? []), ...(listed.data ?? [])] as unknown as OpportunityRow[];
+  const grants = [...new Map(rows.map((r) => [r.id, fromRow(r)])).values()]
+    .filter((g) => g.status === "Open" && assessEligibility(g).level !== "ineligible");
+  return { grants, error: null };
 }

@@ -27,6 +27,7 @@ const OTHER_PLACES: [RegExp, string][] = [
   [/\b(philippines|indonesia|vietnam|cambodia|laos|myanmar|thailand|malaysia|timor-leste|mongolia|china|japan|korea|singapore|taiwan|papua new guinea|solomon islands|vanuatu|fiji|samoa|tonga|kiribati|tuvalu|nauru|pacific islands?|asia-pacific)\b/, "an Asia-Pacific country"],
   [/\b(nigeria|kenya|uganda|tanzania|ethiopia|ghana|rwanda|south africa|zambia|zimbabwe|malawi|mozambique|cameroon|senegal|mali|niger|burkina faso|sierra leone|liberia|somalia|sudan|south sudan|chad|benin|togo|gabon|(?<!new )guinea|côte d'ivoire|ivory coast|madagascar|namibia|botswana|lesotho|eswatini|angola|drc|democratic republic of (the )?congo|congo|burundi|eritrea|djibouti|mauritania|gambia|cabo verde)\b/, "an African country"],
   [/\b(jordan|lebanon|syria|iraq|yemen|palestine|gaza|west bank|egypt|libya|tunisia|morocco|algeria|iran|türkiye|turkey|israel)\b/, "a Middle East / North Africa country"],
+  [/\b(saudi arabia|saudi|united arab emirates|uae|qatar|kuwait|bahrain|oman)\b/, "a Gulf country"],
   [/\b(mexico|guatemala|honduras|el salvador|nicaragua|costa rica|panama|colombia|venezuela|ecuador|peru|bolivia|brazil|argentina|chile|paraguay|uruguay|haiti|dominican republic|jamaica|trinidad|tobago|barbados|bahamas|guyana|suriname|belize|cuba|caribbean|latin america)\b/, "a Latin America / Caribbean country"],
   [/\b(ukraine|ukrainian|moldova|georgia|armenia|azerbaijan|belarus|kazakhstan|kyrgyzstan|tajikistan|uzbekistan|turkmenistan|serbia|bosnia|albania|kosovo|north macedonia|montenegro|western balkans)\b/, "a non-EU European / Central Asian country"],
   [/\b(france|french|italy|italian|spain|spanish|portugal|greece|greek|poland|polish|netherlands|dutch|belgium|austria|austrian|switzerland|swiss|sweden|swedish|norway|denmark|danish|finland|finnish|czech|slovakia|hungary|romania|bulgaria|croatia|slovenia|estonia|latvia|lithuania|luxembourg|malta|cyprus|iceland)\b/, "another European country"],
@@ -87,7 +88,7 @@ export function grantsGov(g: Grant): Eligibility {
 const NATIONAL_SCHEME_PLACES = new Set(["the UK", "the United States", "Canada", "Australia/New Zealand", "Ireland", "another European country"]);
 
 /** Calls for individual people (students, researchers, artists), which an organisation can't apply to. */
-const FOR_INDIVIDUALS = /\b(scholarships?|fellowships?|personnel awards?|doctoral|postdoctoral|phd|master'?s|travel grants?|competition|contest|photo(graphy)?|quiz|prize|nominations?|award for (excellence|young|emerging|outstanding)|(emerging|young) (leader|achiever|innovator)s? award|mentor award|work scholarships|for (individual )?(artists|students|journalists|writers|researchers|scholars)|(film|journalism|writing|book|photo|art|music) (fund )?(awards?|grants?|prizes?))\b/;
+const FOR_INDIVIDUALS = /\b(scholarships?|fellowships?|personnel awards?|doctoral|postdoctoral|phd|master['’]?s|(teaching|achievement|memorial|excellence) awards?|mentorship program(me)? for|travel grants?|competition|contest|photo(graphy)?|quiz|prize|nominations?|award for (excellence|young|emerging|outstanding)|(emerging|young) (leader|achiever|innovator)s? award|mentor award|work scholarships|for (individual )?(artists|students|journalists|writers|researchers|scholars)|(film|journalism|writing|book|photo|art|music) (fund )?(awards?|grants?|prizes?))\b/;
 
 /** Aggregator listings: judged from the title and excerpt. */
 export function listing(g: Grant): Eligibility {
@@ -109,19 +110,60 @@ export function listing(g: Grant): Eligibility {
   if (placeInBrackets && NATIONAL_SCHEME_PLACES.has(placeInBrackets)) return { level: "ineligible", reason: `For organisations in ${placeInBrackets === "another European country" ? placePart.trim().replace(/^\w/, (c) => c.toUpperCase()) : placeInBrackets}.` };
   if (named && !INCLUDES_GERMANY.test(text)) {
     if (LOCAL_ONLY.test(text) || NATIONAL_SCHEME_PLACES.has(named)) return { level: "ineligible", reason: `For organisations in ${named}.` };
-    return { level: "check", reason: `Listed for ${named}: usually limited to organisations based or working there.` };
+    // Kiron has run programmes in the Middle East, so calls there are worth a look; elsewhere a
+    // country-specific call is in practice for organisations based or working in that country.
+    if (named === "a Middle East / North Africa country") return { level: "check", reason: `Listed for ${named}: usually limited to organisations based or working there. Check if Kiron's programmes there qualify.` };
+    return { level: "ineligible", reason: `For organisations based or working in ${named}, not Germany.` };
   }
+  // A country in the title decides unless the text says international organisations may apply.
+  const titlePlace = otherPlace(title);
+  const internationalApplicants = /\b(international (ngos?|organi[sz]ations?|applicants|non-?profits)|organi[sz]ations? from any country|foreign (ngos?|organi[sz]ations?)) (are |is )?(eligible|welcome|may apply|can apply)/.test(text);
+  if (titlePlace && titlePlace !== "a Middle East / North Africa country" && !internationalApplicants) return { level: "ineligible", reason: `For ${titlePlace}; the listing doesn't say organisations from Germany can apply.` };
   if (named) return { level: "check", reason: `Focus on ${named}, but the listing mentions international applicants. Check eligible countries.` };
   if (INCLUDES_GERMANY.test(text)) return { level: "check", reason: "Listed as international or Europe-wide. Confirm eligible countries on the funder's page." };
   return { level: "check", reason: "Eligible countries aren't stated in the listing. Check the funder's page." };
 }
 
+// ---- Who the call is for --------------------------------------------------------------------
+
+/** Kiron works only with adults (18+). Calls for children, pupils or schools are not relevant. */
+const CHILDREN_TITLE = /\b(children|child|childhood|kids|pupils?|schoolchildren|school ?children|kindergartens?|pre-?school|pre-?primary|primary (education|schools?|pupils?)|elementary (education|schools?)|early (childhood|years|learning)|k-?12|secondary (schools?|students|pupils)|high[- ]schools?|school education|schools? (sector|pupils|students|teachers|leaders)|under[- ]18s?|minors|adolescents?|teenagers?|schüler\w*|schulen|grundschul\w*|kita\w*|kindergärten|kinder(?:n)?|jugendliche[nr]?|frühkindlich\w*)\b/;
+/** In the summary only unambiguous wording counts ("women and children" alone does not). */
+const CHILDREN_BODY = /\b(pre-?primary|primary (education|schools?)|early childhood (education|care|development)|k-?12|kindergartens?|aged (under|below) 18|under the age of 18|(children|pupils) aged \d|schulkinder|grundschul\w*|frühkindliche bildung)\b/;
+
+export function forMinors(g: Pick<Grant, "name" | "description">): boolean {
+  return CHILDREN_TITLE.test(lower(g.name)) || CHILDREN_BODY.test(lower(g.description));
+}
+
+/**
+ * Calls that require a consortium of partner organisations (common in EU programmes). This is a
+ * flag shown on the grant, not a reason to hide it. Returns a short reason, or null.
+ */
+export function needsConsortium(g: Pick<Grant, "id" | "name" | "description" | "eligibility" | "programme">): string | null {
+  const t = lower(`${g.name} ${g.description} ${g.eligibility}`);
+  if (/\b(consortium|consortia|partnership of at least|at least (two|three|four|2|3|4) (independent )?(legal entities|organi[sz]ations|partners|applicants|institutions)|minimum of (two|three|four|2|3|4) (partners|organi[sz]ations|countries)|from at least (two|three|four|2|3|4) (different )?(eu )?(member states|countries)|verbundvorhaben|verbundprojekt)\b/.test(t)) {
+    return "The call text asks for a consortium of partner organisations.";
+  }
+  const id = g.id.toUpperCase();
+  if (/^EU-HORIZON-.*-(RIA|IA)\b/.test(id) || /^EU-HORIZON-.*-(RIA|IA)$/.test(id)) return "Horizon Europe research and innovation actions usually need at least three partners from three countries.";
+  if (/^EU-ERASMUS-.*-(PCOOP|PI-ALL|CBHE|EMJM|PI-FWD|PEX|LS-COOP)/.test(id)) return "Erasmus+ cooperation projects usually need partners from several countries.";
+  if (/^EU-(INTERREG|CERV-.*-NET|AMIF-.*-TF)/.test(id)) return "Usually needs partners from several countries.";
+  return null;
+}
+
+/** Foundations directory entries were checked by hand: a Germany-based nonprofit can apply. */
+function foundationEntry(g: Grant): Eligibility {
+  return { level: "eligible", reason: g.eligibility || "Open to nonprofits based in Germany. Confirm on the foundation's page." };
+}
+
 export function assessEligibility(g: Grant): Eligibility {
   if (g.source === "demo") return { level: "check", reason: "Fictional example." };
   if (g.source === "user") return { level: "check", reason: "Added by your team. Eligibility not checked automatically." };
+  if (forMinors(g)) return { level: "ineligible", reason: "For children, pupils or schools; Kiron works with adults (18+)." };
   // Team uploads are judged from their own text, like listings; unclear ones stay "check".
   if (g.source === "team") return listing(g);
   const id = g.id;
+  if (id.startsWith("fd-")) return foundationEntry(g);
   if (id.startsWith("eu-")) return euPortal(g);
   if (id.startsWith("de-")) return germanFederal(g);
   if (id.startsWith("gov-")) return grantsGov(g);
@@ -131,5 +173,5 @@ export function assessEligibility(g: Grant): Eligibility {
 export const ELIGIBILITY_LABELS: Record<EligibilityLevel, string> = {
   eligible: "Kiron can apply",
   check: "Check eligibility",
-  ineligible: "Kiron likely can't apply",
+  ineligible: "Not for Kiron",
 };

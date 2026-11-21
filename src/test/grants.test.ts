@@ -7,7 +7,7 @@ const official = (o: Partial<Grant>): Grant => ({ ...demo, id: "eu-TEST-01", sou
 describe("grant scoring", () => {
   it("has maximums that add up to 100", () => {
     const R = SCORE_RULES;
-    expect(R.mission.max + R.eligibility.max + R.funding.max).toBe(100);
+    expect(R.mission.max + R.funding.max).toBe(100);
   });
   it("never shows a part above its maximum, and the parts add up to the subtotal (any grant, any profile)", () => {
     const variants: Partial<Grant>[] = [{}, { missions: [] }, { amount: 10_000_000 }, { status: "Upcoming" }, { id: "gov-1", currency: "USD", region: "North America" }, { id: "fn-1", name: "Community Grant (United Kingdom)" }];
@@ -19,21 +19,21 @@ describe("grant scoring", () => {
       expect(s.total).toBe(s.cap ? Math.min(s.subtotal, s.cap.limit) : s.subtotal);
     }
   });
-  it("gives mission fit 50 for three matching missions, and the full 60 when one is in the title", () => {
+  it("gives mission fit 63 for three matching missions, and the full 75 when one is in the title", () => {
     const three = ["Refugee Support", "Education", "Digital Literacy"];
-    expect(scoreGrant(official({ name: "Partnership call 2027", missions: three }), "all").mission).toBe(50);
-    expect(scoreGrant(official({ name: "Higher education for refugees", missions: three }), "all").mission).toBe(60);
+    expect(scoreGrant(official({ name: "Partnership call 2027", missions: three }), "all").mission).toBe(SCORE_RULES.mission.byOverlap[3]);
+    expect(scoreGrant(official({ name: "Higher education for refugees", missions: three }), "all").mission).toBe(SCORE_RULES.mission.max);
   });
   it("ranks a call about the mission above one that only mentions it in the summary", () => {
     const about = official({ name: "Refugee education partnerships", missions: ["Refugee Support"] });
     const mentions = official({ name: "Forest research cooperation", missions: ["Refugee Support"] });
     expect(scoreGrant(about, "refugee").total).toBeGreaterThan(scoreGrant(mentions, "refugee").total);
   });
-  it("gives 15 funding points at the EUR 50000 threshold, 5 below, a neutral 8 when unknown or USD", () => {
-    expect(scoreGrant(official({ amount: 50000 }), "all").amount).toBe(15);
-    expect(scoreGrant(official({ amount: 49999 }), "all").amount).toBe(5);
-    expect(scoreGrant(official({ amountKnown: false }), "all").amount).toBe(8);
-    expect(scoreGrant(official({ currency: "USD" }), "all").amount).toBe(8);
+  it("gives 25 funding points at the EUR 50000 threshold, 8 below, a neutral 13 when unknown or USD", () => {
+    expect(scoreGrant(official({ amount: 50000 }), "all").amount).toBe(25);
+    expect(scoreGrant(official({ amount: 49999 }), "all").amount).toBe(8);
+    expect(scoreGrant(official({ amountKnown: false }), "all").amount).toBe(13);
+    expect(scoreGrant(official({ currency: "USD" }), "all").amount).toBe(13);
   });
   it("gives the same fit score whether a grant is open, upcoming or closed", () => {
     const scores = (["Open", "Upcoming", "Closed"] as const).map((status) => scoreGrant(official({ status }), "all"));
@@ -47,15 +47,26 @@ describe("grant scoring", () => {
     const off = official({ missions: ["AI & Technology"], amount: 5_000_000, status: "Open" });
     const on = official({ name: "Partnership call", missions: ["Refugee Support"], amount: 1000, status: "Upcoming" });
     expect(scoreGrant(off, "refugee").total).toBe(25);
-    expect(scoreGrant(off, "refugee").cap?.limit).toBe(25);
     expect(scoreGrant(on, "refugee").total).toBeGreaterThan(scoreGrant(off, "refugee").total);
   });
-  it("caps grants Kiron likely can't apply for at 10, however good the mission fit", () => {
-    const uk = official({ id: "fn-x", name: "Refugee education grants for charities (United Kingdom)", missions: ["Refugee Support", "Education", "Digital Literacy"], amount: 100000 });
-    const s = scoreGrant(uk, "all");
-    expect(s.eligibility.level).toBe("ineligible");
-    expect(s.total).toBe(10);
-    expect(s.cap?.reason).toMatch(/can't apply/);
+  it("keeps eligibility out of the score (ineligible grants are hidden, not scored down)", () => {
+    const missions = ["Refugee Support", "Education", "Digital Literacy"];
+    const uk = scoreGrant(official({ id: "fn-x", name: "Refugee education grants for charities (United Kingdom)", missions, amount: 100000 }), "all");
+    const de = scoreGrant(official({ id: "fn-y", name: "Refugee education grants for charities (Germany)", missions, amount: 100000 }), "all");
+    expect(uk.eligibility.level).toBe("ineligible");
+    expect(de.eligibility.level).toBe("eligible");
+    expect(uk.total).toBe(de.total);
+    expect(uk.parts.map((p) => p.key)).toEqual(["mission", "funding"]);
+  });
+  it("leaves out the donor and document parts until the team adds them, so scores stay out of 100", () => {
+    const s = scoreGrant(official({ funder: "Avery Dennison Foundation" }), "all", { donors: ["Avery Dennison Foundation"], kironTerms: [{ term: "refugees", weight: 1 }] });
+    expect(s.parts.map((p) => p.key)).toEqual(["mission", "funding", "relationship", "similarity"]);
+    expect(s.parts.reduce((n, p) => n + p.max, 0)).toBe(100);
+    expect(s.knownFunder).toBe("Avery Dennison Foundation");
+    expect(s.parts.find((p) => p.key === "relationship")!.points).toBe(10);
+    const other = scoreGrant(official({ funder: "Someone Else" }), "all", { donors: ["Avery Dennison Foundation"] });
+    expect(other.knownFunder).toBeNull();
+    expect(other.parts.find((p) => p.key === "relationship")!.points).toBe(0);
   });
 });
 
