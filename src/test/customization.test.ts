@@ -179,3 +179,11 @@ describe("Frankie's feedback", () => {
     expect(parseWeightsText("no numbers here")).toBeNull();
   });
 });
+
+import { parseDonorList } from "@/lib/donors";
+describe("donor list import", () => {
+  it("reads funder names from a pasted or PDF list", () => {
+    const text = "Kiron Donors 2024\n1. Avery Dennison Foundation (2023–2025)  €100,000\n• Robert Bosch Stiftung\n- European Commission – Erasmus+\nTotal  €1,200,000\nPage 1 of 2\nRobert Bosch Stiftung";
+    expect(parseDonorList(text)).toEqual(["Avery Dennison Foundation", "Robert Bosch Stiftung", "European Commission – Erasmus+"]);
+  });
+});

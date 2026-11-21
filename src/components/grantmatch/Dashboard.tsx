@@ -130,6 +130,18 @@ export function Dashboard() {
   const searchInput = useMemo(() => liveSearchInput(f, debouncedQ, profile), [f, debouncedQ, profile]);
   const live = useQuery({ ...officialSearchQuery(searchInput), enabled: officialWanted });
   const sources = useQuery(fundingSourcesQuery);
+  // Compare page: the search box finds any grant to add to the comparison.
+  const compareSearch = useQuery({ ...officialSearchQuery({ ...liveSearchInput(DEFAULT_FILTERS, debouncedQ, profile), limit: 40 }), enabled: view === "compare" && debouncedQ.trim().length >= 2 });
+  useEffect(() => store.setLive(compareSearch.data?.grants ?? []), [compareSearch.data, store.setLive]);
+  const compareMatches = useMemo(() => {
+    if (view !== "compare" || debouncedQ.trim().length < 2) return [];
+    const ql = debouncedQ.trim().toLowerCase();
+    const local = [...store.grants, ...teamGrants].filter((g) => (showDemo || g.source !== "demo") && `${g.name} ${g.funder} ${g.programme ?? ""}`.toLowerCase().includes(ql));
+    const merged = new Map<string, Grant>();
+    for (const g of [...local, ...(compareSearch.data?.grants ?? [])]) if (!merged.has(g.id)) merged.set(g.id, g);
+    return [...merged.values()].map((g) => ({ g, s: scoreGrant(g, profile, scoring).total })).sort((a, b) => b.s - a.s).slice(0, 12);
+  }, [view, debouncedQ, store.grants, teamGrants, compareSearch.data, profile, scoring, showDemo]);
+
   // Calls that opened (or were first listed) in the last two weeks.
   const recentQ = useQuery(recentlyOpenedQuery);
   const justOpened = useMemo(() => {
@@ -191,7 +203,7 @@ export function Dashboard() {
         (!f.minimum || (g.currency !== "USD" && g.amountKnown !== false && g.amount >= f.minimum)) &&
         (!f.noConsortium || !needsConsortium(g)) &&
         // Live results were already text-matched on the server (including their summaries).
-        (liveIds.has(g.id) || [g.name, g.funder, g.region, g.programme ?? "", ...g.missions].join(" ").toLowerCase().includes(ql)))
+        (view === "compare" || liveIds.has(g.id) || [g.name, g.funder, g.region, g.programme ?? "", ...g.missions].join(" ").toLowerCase().includes(ql)))
       .map((g) => ({ g, s: score(g).total }))
       .sort((a, b) => sort === "score" ? b.s - a.s : sort === "amount" ? b.g.amount - a.g.amount : sort === "deadline" ? deadlineKey(a.g).localeCompare(deadlineKey(b.g)) : sort === "newest" ? newKey(b.g).localeCompare(newKey(a.g)) || b.s - a.s : a.g.name.localeCompare(b.g.name));
     return (sort === "score" && f.diverse && view === "discover" ? diversify(ranked) : ranked).map((x) => x.g);
@@ -292,7 +304,7 @@ export function Dashboard() {
             <p className="mt-1 text-sm opacity-80">{TITLES[view][1]}</p>
             {!TEAM_VIEWS.includes(view) && <div className="relative mt-6">
               <Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
-              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search funders, grants, missions, regions…" className="h-14 rounded-xl border-0 bg-card pl-12 text-base text-foreground shadow-card" />
+              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={view === "compare" ? "Search all grants to add one to the comparison…" : "Search funders, grants, missions, regions…"} className="h-14 rounded-xl border-0 bg-card pl-12 text-base text-foreground shadow-card" />
             </div>}
           </div>
         </header>
@@ -300,9 +312,10 @@ export function Dashboard() {
         <div className="mx-auto -mt-12 max-w-6xl space-y-6 px-4 pb-12 sm:px-8">
           {TEAM_VIEWS.includes(view) ? (
             <div className="space-y-6 pt-14">
-              {view === "settings" && (
+              {view === "settings" && !settingsQ.data && <p className="rounded-xl border bg-card p-5 text-sm text-muted-foreground shadow-card">{settingsQ.error ? "Could not load the team settings." : "Loading team settings…"}</p>}
+              {view === "settings" && settingsQ.data && (
                 <>
-                  <SettingsView settings={settings} profileLabel={profile.label} onPreview={(w, c, d) => setPreview((p) => (p && JSON.stringify(p) === JSON.stringify({ weights: w, caps: c, donors: d }) ? p : { weights: w, caps: c, donors: d }))} />
+                  <SettingsView settings={settings} profileLabel={profile.label} draft={preview} onPreview={(w, c, d) => setPreview((p) => (p && JSON.stringify(p) === JSON.stringify({ weights: w, caps: c, donors: d }) ? p : { weights: w, caps: c, donors: d }))} />
                   <section className="rounded-xl border bg-card p-5 shadow-card">
                     <h2 className="font-display text-lg font-semibold">Preview: top matches with these settings</h2>
                     <p className="text-sm text-muted-foreground">For profile “{profile.label}”, from your latest search{teamGrants.length ? " and team grants" : ""}. Grants not for Kiron are left out.</p>
@@ -318,13 +331,13 @@ export function Dashboard() {
               {(settingsQ.error || profilesQ.error || documentsQ.error || applicationsQ.error) && <p role="alert" className="text-sm text-destructive">{String((settingsQ.error ?? profilesQ.error ?? documentsQ.error ?? applicationsQ.error) as Error)}. If this is the first time, the database setup may not have been run yet (see README).</p>}
             </div>
           ) : (<>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className={cn("grid grid-cols-2 gap-3 md:grid-cols-4", view === "compare" && "hidden")}>
             {[["Total grants", counts.discover], ["Current results", results.length], ["Saved", store.saved.length], ["In pipeline", counts.pipeline]].map(([l, v]) => (
               <div key={l} className="rounded-xl border bg-card p-4 shadow-card"><p className="text-xs text-muted-foreground">{l}</p><p className="font-display text-2xl font-bold">{v}</p></div>
             ))}
           </div>
 
-          <section className="space-y-3 border-b pb-4">
+          <section className={cn("space-y-3 border-b pb-4", view === "compare" && "hidden")}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="flex items-center gap-2 text-sm font-semibold"><Globe className="h-4 w-4 text-verified" />Live official funding</h2>
@@ -354,7 +367,7 @@ export function Dashboard() {
             </div>
           )}
 
-          <Collapsible open={filtersOpen} onOpenChange={setFiltersOpen} className="rounded-xl border bg-card shadow-card">
+          <Collapsible open={filtersOpen} onOpenChange={setFiltersOpen} className={cn("rounded-xl border bg-card shadow-card", view === "compare" && "hidden")}>
             <div className="flex flex-wrap items-center gap-2 p-3">
               <CollapsibleTrigger asChild>
                 <Button variant="ghost" size="sm"><SlidersHorizontal className="h-4 w-4" /> Filters {activeFilters > 0 && <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">{activeFilters}</span>}<ChevronDown className={cn("h-4 w-4 transition", filtersOpen && "rotate-180")} /></Button>
@@ -427,18 +440,21 @@ export function Dashboard() {
               <h2 className="pt-4 font-display text-lg font-semibold">Grants you’re watching</h2>
             </section>
           )}
-          <div>
+          <div className={cn(view === "compare" && "hidden")}>
             <h2 className="font-display text-lg font-semibold">{results.length} opportunit{results.length === 1 ? "y" : "ies"}{searching ? <span className="ml-2 text-sm font-normal text-muted-foreground">Searching official databases…</span> : null}</h2>
             {officialWanted && liveTotal > liveGrants.length && <p className="text-xs text-muted-foreground">Showing the best {liveGrants.length} of {liveTotal.toLocaleString()} official matches. Narrow your search or filters to see others.</p>}
           </div>
           {view === "reminders" && <p className="text-sm text-muted-foreground">Dashboard alerts appear when a watched opportunity is confirmed Open on refresh. Calendar files include a reminder one day before the published or estimated opening; import them into your calendar. Forecast dates can change, and downloaded events do not update automatically.</p>}
 
-          {results.length === 0 ? (
+          {view === "compare" ? (
+            <CompareAdder q={debouncedQ} matches={compareMatches} loading={mounted && compareSearch.isFetching} compared={store.compared} saved={store.grants.filter((g) => store.saved.includes(g.id) && !store.compared.includes(g.id))} score={(g) => score(g).total} onToggle={store.toggleCompared} onOpen={setDetailId} onClear={() => setQ("")} />
+          ) : null}
+          {view === "compare" ? (
+            results.length ? <Compare grants={results} score={score} onOpen={setDetailId} onRemove={store.toggleCompared} /> : null
+          ) : results.length === 0 ? (
             <div className="rounded-xl border border-dashed p-12 text-center text-muted-foreground">{mounted && live.isLoading && officialWanted ? "Searching official databases…" : view === "reminders" ? "You aren’t watching any grants yet. Use “Remind me” on an upcoming grant." : "No matching opportunities. Adjust filters or add a grant."}</div>
           ) : view === "pipeline" ? (
             <Pipeline grants={results} store={store} score={score} onOpen={setDetailId} />
-          ) : view === "compare" ? (
-            <Compare grants={results} score={score} onOpen={setDetailId} onRemove={store.toggleCompared} />
           ) : (
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {results.map((g) => <GrantCard key={g.id} g={g} profile={profile} scoring={scoring} store={store} onOpen={() => setDetailId(g.id)} />)}
@@ -500,6 +516,48 @@ function Pipeline({ grants, store, score, onOpen }: { grants: Grant[]; store: Re
         );
       })}
     </div>
+  );
+}
+
+function CompareAdder({ q, matches, loading, compared, saved, score, onToggle, onOpen, onClear }: {
+  q: string; matches: { g: Grant; s: number }[]; loading: boolean; compared: string[]; saved: Grant[];
+  score: (g: Grant) => number; onToggle: (id: string) => void; onOpen: (id: string) => void; onClear: () => void;
+}) {
+  const row = (g: Grant, s: number) => {
+    const added = compared.includes(g.id);
+    return (
+      <li key={g.id} className="flex items-center gap-3 py-2">
+        <ScoreRing value={s} size={40} />
+        <button className="min-w-0 flex-1 text-left" onClick={() => onOpen(g.id)}>
+          <span className="line-clamp-2 text-sm font-semibold hover:text-primary">{g.name}</span>
+          <span className="block truncate text-xs text-muted-foreground">{g.funder} · {fundingAmount(g)} · deadline {niceDate(g.deadline)}</span>
+        </button>
+        <Button size="sm" variant={added ? "secondary" : "default"} onClick={() => onToggle(g.id)} aria-label={`${added ? "Remove" : "Add"} ${g.name} ${added ? "from" : "to"} comparison`}>{added ? "Added ✓" : <><Plus className="h-4 w-4" /> Add</>}</Button>
+      </li>
+    );
+  };
+  return (
+    <section className="space-y-3 rounded-xl border bg-card p-5 shadow-card">
+      <div>
+        <h2 className="font-display text-lg font-semibold">{compared.length ? `Comparing ${compared.length} grant${compared.length === 1 ? "" : "s"}` : "Pick grants to compare"}</h2>
+        <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-sm text-muted-foreground">
+          <li>Type a grant or funder name in the search box above (e.g. “Erasmus”, “Bosch”, “refugee”), or click <b>Compare</b> on any grant card in Discover.</li>
+          <li>Click <b>Add</b> on two or more grants.</li>
+          <li>They appear side by side below: fit score and how it’s built, amount, deadline, eligibility and whether partners are needed.</li>
+        </ol>
+      </div>
+      {q.trim().length >= 2 ? (
+        <div>
+          <div className="flex items-center justify-between gap-2"><p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Search results for “{q.trim()}”</p><button className="text-xs text-muted-foreground hover:underline" onClick={onClear}>Clear search</button></div>
+          {loading && !matches.length ? <p className="py-3 text-sm text-muted-foreground">Searching…</p> : matches.length ? <ul className="divide-y">{matches.map((m) => row(m.g, m.s))}</ul> : <p className="py-3 text-sm text-muted-foreground">No grants found for “{q.trim()}”. Try a shorter word or a funder’s name.</p>}
+        </div>
+      ) : saved.length > 0 ? (
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Your saved grants</p>
+          <ul className="divide-y">{saved.slice(0, 8).map((g) => row(g, score(g)))}</ul>
+        </div>
+      ) : null}
+    </section>
   );
 }
 
