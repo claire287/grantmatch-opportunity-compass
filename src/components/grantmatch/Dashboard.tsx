@@ -105,7 +105,10 @@ export function Dashboard() {
   const allProfiles = useMemo(() => [...(signedIn ? profilesQ.data ?? [] : []), ...BUILT_IN_PROFILES], [signedIn, profilesQ.data]);
   const [showDemo, setShowDemo] = useState(false);
   const [view, setView] = useState<View>("discover");
-  const [q, setQ] = useState("");
+  // Each page keeps its own search text (typing on Compare doesn't change Discover).
+  const [queries, setQueries] = useState<Partial<Record<View, string>>>({});
+  const q = queries[view] ?? "";
+  const setQ = (text: string) => setQueries((p) => ({ ...p, [view]: text }));
   const [sort, setSort] = useState("score");
   const [f, setF] = useState(DEFAULT_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(true);
@@ -126,8 +129,10 @@ export function Dashboard() {
 
   // Live official funding: searched server-side across every connected source.
   const debouncedQ = useDebounced(q, 300);
+  // The live search always uses Discover's own search text, so its results (and the sidebar count) stay put on other pages.
+  const debouncedDiscoverQ = useDebounced(queries.discover ?? "", 300);
   const officialWanted = view === "discover" && OFFICIAL_SOURCES.includes(f.source);
-  const searchInput = useMemo(() => liveSearchInput(f, debouncedQ, profile), [f, debouncedQ, profile]);
+  const searchInput = useMemo(() => liveSearchInput(f, debouncedDiscoverQ, profile), [f, debouncedDiscoverQ, profile]);
   const live = useQuery({ ...officialSearchQuery(searchInput), enabled: officialWanted });
   const sources = useQuery(fundingSourcesQuery);
   // Compare page: the search box finds any grant to add to the comparison.
@@ -219,7 +224,8 @@ export function Dashboard() {
 
   const activeFilters = f.regions.length + f.missions.length + (f.type !== "All" ? 1 : 0) + (f.status !== "All" ? 1 : 0) + (f.minimum ? 1 : 0) + (f.source !== "All" ? 1 : 0) + (f.eligibility !== DEFAULT_FILTERS.eligibility ? 1 : 0) + (f.noConsortium ? 1 : 0);
   const detail = pool.find((g) => g.id === detailId) ?? store.grants.find((g) => g.id === detailId) ?? teamGrants.find((g) => g.id === detailId) ?? (recentQ.data?.grants ?? []).find((g) => g.id === detailId) ?? null;
-  const liveTotal = officialWanted ? live.data?.total ?? 0 : 0;
+  // Shown in the sidebar on every page: the latest Discover search total.
+  const liveTotal = OFFICIAL_SOURCES.includes(f.source) ? live.data?.total ?? 0 : 0;
   const localVisible = store.grants.filter((g) => g.source !== "official" && (showDemo || g.source !== "demo")).length;
   const counts: Record<View, number | string> = { discover: localVisible + liveTotal + teamGrants.length, saved: store.saved.length, pipeline: Object.keys(store.pipeline).length, compare: store.compared.length, reminders: justOpened.length + Object.keys(store.watches).length, applications: applicationsQ.data?.length ?? 0, documents: documentsQ.data?.length ?? 0, profiles: (profilesQ.data?.length ?? 0) + BUILT_IN_PROFILES.length, settings: "" };
   const opened = store.grants.filter((g) => store.watches[g.id] && hasOpened(g, store.watches[g.id]));
@@ -356,7 +362,7 @@ export function Dashboard() {
             </ul>
             <p className="text-xs text-muted-foreground">The foundations directory lists foundations that take applications year-round or in regular rounds (checked by hand; confirm on their pages). Results marked “via fundsforNGOs” come from a free listing of NGO calls by foundations and agencies; open the listing to find the funder’s own page and confirm details there. German federal announcements are in German. Each live grant is checked for whether a Germany-based nonprofit can apply; calls limited to other countries (e.g. UK- or U.S.-only), to public authorities, to individuals, or to children and schools (Kiron works with adults) are hidden by default (change this under Filters → Eligibility). Eligibility and open/closed status are not part of the fit score. Mission tags are inferred from official text, and eligibility must always be checked on the official page. USD amounts are not converted to EUR.</p>
             {(sources.data?.error || live.data?.error) && <p role="alert" className="text-sm text-destructive">{live.data?.error ?? sources.data?.error}</p>}
-            {opened.length > 0 && <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-verified/40 bg-verified-soft p-3 text-verified-foreground"><Bell className="h-4 w-4" /><span className="text-sm font-semibold">{opened.length} watched opportunit{opened.length === 1 ? "y is" : "ies are"} now open</span><Button size="sm" variant="outline" onClick={() => { setView("reminders"); setQ(""); setF({ ...DEFAULT_FILTERS, profile: f.profile }); }}>View reminders</Button></div>}
+            {opened.length > 0 && <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-verified/40 bg-verified-soft p-3 text-verified-foreground"><Bell className="h-4 w-4" /><span className="text-sm font-semibold">{opened.length} watched opportunit{opened.length === 1 ? "y is" : "ies are"} now open</span><Button size="sm" variant="outline" onClick={() => { setView("reminders"); setQueries((p) => ({ ...p, reminders: "" })); setF({ ...DEFAULT_FILTERS, profile: f.profile }); }}>View reminders</Button></div>}
             {demoCount > 0 && <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={showDemo} onCheckedChange={(v) => setShowDemo(v === true)} />Include fictional demos ({demoCount})</label>}
           </section>
 
