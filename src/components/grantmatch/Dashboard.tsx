@@ -458,7 +458,7 @@ export function Dashboard() {
           {view === "compare" ? (
             results.length ? <Compare grants={results} score={score} onOpen={setDetailId} onRemove={store.toggleCompared} onClear={() => { if (window.confirm(`Remove all ${results.length} grants from the comparison?`)) store.clearCompared(); }} /> : null
           ) : results.length === 0 ? (
-            <div className="rounded-xl border border-dashed p-12 text-center text-muted-foreground">{mounted && live.isLoading && officialWanted ? "Searching official databases…" : view === "reminders" ? "You aren’t watching any grants yet. Use “Remind me” on an upcoming grant." : "No matching opportunities. Adjust filters or add a grant."}</div>
+            <div className="rounded-xl border border-dashed p-12 text-center text-muted-foreground">{mounted && live.isLoading && officialWanted ? "Searching official databases…" : view === "reminders" ? "You aren’t watching any grants yet. Click “Watch opening” on an upcoming grant." : "No matching opportunities. Adjust filters or add a grant."}</div>
           ) : view === "pipeline" ? (
             <Pipeline grants={results} store={store} score={score} onOpen={setDetailId} />
           ) : (
