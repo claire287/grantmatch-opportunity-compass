@@ -77,7 +77,12 @@ export function grantsGov(g: Grant): Eligibility {
     return { level: "ineligible", reason: `U.S. Embassy programme for organisations in ${mission} (or the U.S.).` };
   }
   const foreignMention = /non-?domestic|foreign (entit|organi[sz]ation|institution|non-?profit|ngo|applicant|public entit|governments?)|non-u\.?s\.? (entit|organi[sz]ation|institution|non-?profit|ngo|applicant)|public international organi[sz]ation|international (non-?profit|ngos?|organi[sz]ations?)|organi[sz]ations? (located|based) (outside|abroad)|outside (of )?the (united states|u\.s\.)/;
-  const foreignExcluded = /(non-?domestic|foreign|non-u\.?s\.?)[^.;]{0,120}(are not|is not|not)\s+(eligible|allowed|permitted)|(not eligible|ineligible|not allowed|excluded)[^.;]{0,120}(non-?domestic|foreign|non-u\.?s\.?)|must be (a )?(u\.?s\.?|united states|domestic)[- ]based|must be (located|incorporated|organized) in the (united states|u\.s\.)/;
+  const foreignExcluded = /(non-?domestic|foreign|non-u\.?s\.?)[^.;]{0,120}(are not|is not|not|will not be)\s+(eligible|allowed|permitted|considered|reviewed|funded)|(not eligible|ineligible|not allowed|excluded|do not include|will not be (considered|reviewed))[^.;]{0,120}(non-?domestic|foreign|non-u\.?s\.?)|must be (a )?(u\.?s\.?|united states|domestic)[- ]based|must be (located|incorporated|organized) in the (united states|u\.s\.)|funding only to u\.?s\.? (institutions|organi[sz]ations)|no[- ]exchange[- ]of[- ]funds|may collaborate[^.;]{0,80}(may not|cannot|will not) receive/;
+  // U.S. research agencies fund research institutions (and mostly U.S. ones); Kiron is a nonprofit
+  // education provider, so these are not realistic even when foreign institutions are allowed.
+  const RESEARCH_FUNDERS = /\b(national institutes of health|nih\b|national cancer institute|nasa|national aeronautics|dept of the army|department of the army|army|navy|air force|darpa|department of (war|defense)|dod\b|washington headquarters services|food and drug administration|national science foundation|noaa|national oceanic|department of energy|national institute of food and agriculture|centers for disease control|agency for healthcare research|office of the national coordinator|national institute of standards)\b/i;
+  if (RESEARCH_FUNDERS.test(g.funder)) return { level: "ineligible", reason: "U.S. federal research funding for research institutions, not a fit for a nonprofit education provider." };
+  if (US_PERSONS_ONLY.test(t) || /\b(individuals who are )?u\.?s\.? citizens, nationals, or permanent residents\b/.test(t) && !foreignMention.test(t)) return { level: "ineligible", reason: "Only for U.S. citizens, nationals or residents." };
   if (!t.trim() || t.startsWith("see official notice")) return { level: "ineligible", reason: "U.S. federal grant with no stated eligibility for non-U.S. organisations." };
   if (foreignExcluded.test(t)) return { level: "ineligible", reason: "The notice says foreign (non-U.S.) organisations are not eligible." };
   if (foreignMention.test(t)) return { level: "check", reason: "The notice mentions non-U.S. or international organisations. Read the eligibility section: some only allow them as partners." };
@@ -88,7 +93,23 @@ export function grantsGov(g: Grant): Eligibility {
 const NATIONAL_SCHEME_PLACES = new Set(["the UK", "the United States", "Canada", "Australia/New Zealand", "Ireland", "another European country"]);
 
 /** Calls for individual people (students, researchers, artists), which an organisation can't apply to. */
-const FOR_INDIVIDUALS = /\b(scholarships?|fellowships?|personnel awards?|doctoral|postdoctoral|phd|master['’]?s|(teaching|achievement|memorial|excellence) awards?|mentorship program(me)? for|travel grants?|competition|contest|photo(graphy)?|quiz|prize|nominations?|award for (excellence|young|emerging|outstanding)|(emerging|young) (leader|achiever|innovator)s? award|mentor award|work scholarships|for (individual )?(artists|students|journalists|writers|researchers|scholars)|(film|journalism|writing|book|photo|art|music) (fund )?(awards?|grants?|prizes?))\b/;
+const FOR_INDIVIDUALS = /\b(hackathons?|investigator grants?|scholarships?|fellowships?|personnel awards?|doctoral|postdoctoral|phd|master['’]?s|(teaching|achievement|memorial|excellence) awards?|mentorship program(me)? for|travel grants?|competition|contest|photo(graphy)?|quiz|prize|nominations?|award for (excellence|young|emerging|outstanding)|(emerging|young) (leader|achiever|innovator)s? award|mentor award|work scholarships|for (individual )?(artists|students|journalists|writers|researchers|scholars)|(film|journalism|writing|book|photo|art|music) (fund )?(awards?|grants?|prizes?))\b/;
+
+/**
+ * fundsforNGOs also publishes articles (how-tos, case studies, lists of funders, questions). These
+ * aren't calls anyone can apply to. Real calls are usually titled "Call for…", "Apply now…", "… Grant".
+ */
+export function isArticle(name: string): boolean {
+  const t = name.toLowerCase().replace(/[’‘]/g, "'").trim();
+  if (/^(call for|calls for|apply now|applications? (are )?(now )?open|open call|request for|rfp|cfas?|cfps?|nominations open|accepting applications|grants? (available|for)|funding (available|for))\b/.test(t)) return false;
+  return /\?\s*$/.test(t) // questions
+    || /^\d+\s+\w/.test(t) // "7 Community Foundations…", "10 Questions…"
+    || /^(top \d+|top grants|how to|tips for|guide to|explore\b|discover\b|open doors to funding|list of|meet the|the farmer|after the|before the|before you|a year after|what |why |who |where |which |when |your |the grant is|a donor|lessons|inside |profile:)/.test(t)
+    || /\b(cheat sheet|checklist|case study|questions to ask|step[- ]by[- ]step|explained|a guide|toolkit|webinar|online event|info(rmation)? (day|session)|q&a|interview with|lessons from|what (donors|funders) want|field diary|diary|stories? of|behind the)\b/.test(t);
+}
+
+/** Calls only for U.S. citizens or residents (individuals), which Kiron can't apply to. */
+const US_PERSONS_ONLY = /\b(must be (a )?(u\.?s\.?|united states) (citizen|national|resident)s?|(open|limited|restricted) (only )?to (u\.?s\.?|united states) (citizens|nationals|residents)|(u\.?s\.?|united states) citizenship (is )?required|applicants must be (u\.?s\.?|united states) (citizens|nationals|permanent residents))\b/;
 
 /** Aggregator listings: judged from the title and excerpt. */
 export function listing(g: Grant): Eligibility {
@@ -100,9 +121,10 @@ export function listing(g: Grant): Eligibility {
   const named = placeInBrackets ?? otherPlace(title);
   const germany = /\b(germany|deutschland|berlin|german organi[sz]ations?)\b/.test(placePart || text);
 
+  if (US_PERSONS_ONLY.test(text)) return { level: "ineligible", reason: "Only for U.S. citizens or residents." };
   if (FOR_INDIVIDUALS.test(title)) return { level: "ineligible", reason: "For individuals (scholarship, fellowship, award or competition), not organisations." };
   if (LOCAL_SCHEMES.test(text)) return { level: "ineligible", reason: `Funds only organisations in the host country${named ? ` (${named})` : ""}.` };
-  if (/^(top \d+|top grants|how to|\d+ (ways|tips)|tips for|guide to|explore\b|discover\b|open doors to funding|list of)/.test(title)) return { level: "ineligible", reason: "A roundup article, not a single funding call." };
+  if (isArticle(g.name)) return { level: "ineligible", reason: "An article or roundup, not a funding call Kiron can apply to." };
   const nationality = NATIONALITY_ORGS.exec(title);
   if (nationality && !germany) return { level: "ineligible", reason: `For ${g.name.slice(nationality.index, nationality.index + nationality[0].length)} only.` };
   if (germany) return { level: "eligible", reason: "The listing names Germany among eligible countries. Confirm on the funder's page." };

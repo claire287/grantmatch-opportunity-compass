@@ -132,7 +132,7 @@ export function StageSelect({ value, onChange }: { value?: string; onChange: (v:
   );
 }
 
-export function GrantCard({ g, profile, scoring, store, onOpen }: { g: Grant; profile: string | MatchProfile; scoring?: ScoringOptions | undefined; store: GrantStore; onOpen: () => void }) {
+export function GrantCard({ g, profile, scoring, store, onOpen, otherRounds = [] }: { g: Grant; profile: string | MatchProfile; scoring?: ScoringOptions | undefined; store: GrantStore; onOpen: () => void; otherRounds?: Grant[] | undefined }) {
   const s = scoreGrant(g, profile, scoring);
   const isSaved = store.saved.includes(g.id);
   const isComp = store.compared.includes(g.id);
@@ -164,6 +164,7 @@ export function GrantCard({ g, profile, scoring, store, onOpen }: { g: Grant; pr
         {s.overlap.filter((m) => !g.missions.includes(m)).map((k) => <span key={k} className="rounded-md bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-foreground">“{k}”</span>)}
       </div>
       {g.status === "Upcoming" && /^\d{4}-\d{2}-\d{2}$/.test(g.deadline) && <p className="mt-3 text-xs text-muted-foreground">Deadline: {niceDate(g.deadline)}</p>}
+      {otherRounds.length > 0 && <p className="mt-3 text-xs text-muted-foreground">Also {otherRounds.length} other round{otherRounds.length === 1 ? "" : "s"} of this call: deadline {otherRounds.map((o) => niceDate(o.deadline)).join(", ")}. Open for details.</p>}
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t pt-3" onClick={(e) => e.stopPropagation()}>
         <Button size="sm" variant={isSaved ? "default" : "outline"} onClick={() => store.toggleSaved(g.id)}>
           <Star className={cn("h-4 w-4", isSaved && "fill-current")} /> {isSaved ? "Saved" : "Save"}
@@ -178,8 +179,10 @@ export function GrantCard({ g, profile, scoring, store, onOpen }: { g: Grant; pr
   );
 }
 
-export function GrantDetail({ g, profile, scoring, store, onClose, onWrite, onDeleteTeamGrant }: {
+export function GrantDetail({ g, profile, scoring, store, onClose, onWrite, onDeleteTeamGrant, otherRounds = [] }: {
   g: Grant | null; profile: string | MatchProfile; scoring?: ScoringOptions | undefined; store: GrantStore; onClose: () => void;
+  /** Other rounds of the same call (same title and funder), shown as one card. */
+  otherRounds?: Grant[] | undefined;
   /** Opens the application helper for this grant. */
   onWrite?: ((g: Grant) => void) | undefined;
   /** Shown for team-added grants when signed in. */
@@ -258,6 +261,12 @@ export function GrantDetail({ g, profile, scoring, store, onClose, onWrite, onDe
                 </div>
                 {g.url && (
                   <a href={g.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">{sourceOf(g) === "fundsforngos" ? "View listing" : "Official source"} <ExternalLink className="h-3.5 w-3.5" /></a>
+                )}
+                {otherRounds.length > 0 && (
+                    <div className="mt-3 rounded-md border p-3 text-sm">
+                      <p className="font-semibold">Other rounds of this call</p>
+                      <ul className="mt-1 space-y-1">{otherRounds.map((o) => <li key={o.id}>{o.status} · deadline {niceDate(o.deadline)}{o.programme ? ` · ${o.programme}` : ""} · <a href={o.url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">official page</a></li>)}</ul>
+                    </div>
                 )}
                 {g.source === "team" && onDeleteTeamGrant && (
                   <div className="flex flex-wrap gap-2 border-t pt-3">

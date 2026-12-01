@@ -184,6 +184,30 @@ export async function reassessStored(admin: Admin, log: (m: string) => void = ()
   return n;
 }
 
+/** "Call for Proposals: X (Kenya)" and "Call for proposals – X – Kenya" are the same listing. */
+export const sameCallKey = (name: string, funder: string) => `${name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()}|${funder.toLowerCase().trim()}`;
+
+/**
+ * fundsforNGOs sometimes publishes the same call twice under different links. Keeps the most
+ * recently seen copy and deletes the others. Official sources are left alone: their calls with the
+ * same title are separate rounds with their own deadlines (the app groups them on screen).
+ */
+export async function removeDuplicateListings(admin: Admin, log: (m: string) => void = () => {}): Promise<number> {
+  const { data, error } = await admin.from("opportunities").select("id,name,funder,last_seen_at").eq("source", "fundsforngos").limit(5000);
+  if (error || !data) return 0;
+  const keep = new Map<string, { id: string; seen: string }>();
+  const drop: string[] = [];
+  for (const r of data as { id: string; name: string; funder: string; last_seen_at: string }[]) {
+    const k = sameCallKey(r.name, r.funder);
+    const prev = keep.get(k);
+    if (!prev) { keep.set(k, { id: r.id, seen: r.last_seen_at }); continue; }
+    if (r.last_seen_at > prev.seen) { drop.push(prev.id); keep.set(k, { id: r.id, seen: r.last_seen_at }); } else drop.push(r.id);
+  }
+  for (let i = 0; i < drop.length; i += 200) await admin.from("opportunities").delete().in("id", drop.slice(i, i + 200));
+  if (drop.length) log(`Removed ${drop.length} duplicate fundsforNGOs listings`);
+  return drop.length;
+}
+
 async function tidy(admin: Admin, source: SourceId, seenAt: string) {
   const today = seenAt.slice(0, 10);
   // Listings no longer returned by an official source have closed or been withdrawn. AI search
@@ -224,6 +248,6 @@ export async function refreshAllSources(admin: Admin, options: RefreshOptions = 
       results.push({ source, ok: false, count: 0, error: message });
     }
   }
-  if (!options.sources) await reassessStored(admin, log);
+  if (!options.sources) { await reassessStored(admin, log); await removeDuplicateListings(admin, log); }
   return results;
 }

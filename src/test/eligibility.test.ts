@@ -5,7 +5,7 @@ import type { Grant } from "@/lib/grants";
 
 const base: Grant = { id: "fn-1", name: "", funder: "See listing (via fundsforNGOs)", region: "Global", missions: [], type: "Foundation", amount: 0, amountKnown: false, currency: "EUR", status: "Open", deadline: "2027-01-31", url: "https://example.org", eligibility: "", source: "official" };
 const fn = (name: string, description = "") => assessEligibility({ ...base, name, description });
-const gov = (eligibility: string, funder = "National Institutes of Health") => assessEligibility({ ...base, id: "gov-1", funder, eligibility });
+const gov = (eligibility: string, funder = "U.S. Department of State") => assessEligibility({ ...base, id: "gov-1", funder, eligibility });
 const eu = (o: Partial<Grant> = {}) => assessEligibility({ ...base, id: "eu-X", funder: "European Commission", region: "Europe", ...o });
 
 describe("eligibility for a Germany-based nonprofit: listings", () => {

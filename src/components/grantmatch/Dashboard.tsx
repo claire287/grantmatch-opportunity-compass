@@ -13,6 +13,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { fundingSourcesQuery, officialByIdsQuery, officialSearchQuery, recentlyOpenedQuery } from "@/lib/live-grants-query";
 import { newness, NEW_DAYS } from "@/lib/newness";
 import { diversify } from "@/lib/diversify";
+import { callKey, groupRounds } from "@/lib/rounds";
 import { hasOpened } from "@/lib/live-grants";
 import { sourceOf } from "@/lib/opportunities";
 import { assessEligibility, needsConsortium, type EligibilityLevel } from "@/lib/eligibility";
@@ -154,7 +155,7 @@ export function Dashboard() {
     const seenNames = new Set<string>();
     return (recentQ.data?.grants ?? [])
       // The same call is sometimes listed twice under different ids.
-      .filter((g) => { const k = `${g.name}|${g.funder}`.toLowerCase(); if (seenNames.has(k)) return false; seenNames.add(k); return true; })
+      .filter((g) => { const k = callKey(g); if (seenNames.has(k)) return false; seenNames.add(k); return true; })
       .filter((g) => !forMinorsOrHidden(g) && (!f.noConsortium || !needsConsortium(g)))
       .map((g) => ({ g, s: scoreGrant(g, profile, scoring).total, n: newness(g, today) }))
       // Only calls that match the profile (no-match calls are capped at 25).
@@ -184,7 +185,7 @@ export function Dashboard() {
     return [...merged.values()];
   }, [view, store.grants, liveGrants, teamGrants]);
 
-  const results = useMemo(() => {
+  const ranked = useMemo(() => {
     const ql = q.toLowerCase();
     const sourceMatch = (g: Grant) => f.source === "All" || (f.source === "team" ? g.source === "team" : OFFICIAL_SOURCES.includes(f.source)
       ? g.source === "official" && (f.source === "official" || sourceOf(g) === f.source)
@@ -213,6 +214,12 @@ export function Dashboard() {
       .sort((a, b) => sort === "score" ? b.s - a.s : sort === "amount" ? b.g.amount - a.g.amount : sort === "deadline" ? deadlineKey(a.g).localeCompare(deadlineKey(b.g)) : sort === "newest" ? newKey(b.g).localeCompare(newKey(a.g)) || b.s - a.s : a.g.name.localeCompare(b.g.name));
     return (sort === "score" && f.diverse && view === "discover" ? diversify(ranked) : ranked).map((x) => x.g);
   }, [pool, liveIds, store.saved, store.compared, store.pipeline, store.watches, view, f, q, sort, showDemo, profile, scoring]);
+  // Rounds of the same call (and repeated listings) show as one card; Compare keeps every grant chosen.
+  const { results, otherRounds } = useMemo(() => {
+    if (view === "compare") return { results: ranked, otherRounds: new Map<string, Grant[]>() };
+    const { shown, others } = groupRounds(ranked);
+    return { results: shown, otherRounds: others };
+  }, [ranked, view]);
 
   // Settings page: how the current (unsaved) weights would rank the latest search results.
   const previewTop = useMemo(() => {
@@ -463,7 +470,7 @@ export function Dashboard() {
             <Pipeline grants={results} store={store} score={score} onOpen={setDetailId} />
           ) : (
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {results.map((g) => <GrantCard key={g.id} g={g} profile={profile} scoring={scoring} store={store} onOpen={() => setDetailId(g.id)} />)}
+              {results.map((g) => <GrantCard key={g.id} g={g} profile={profile} scoring={scoring} store={store} onOpen={() => setDetailId(g.id)} otherRounds={otherRounds.get(g.id)} />)}
             </div>
           )}
 
@@ -474,7 +481,7 @@ export function Dashboard() {
         </div>
       </main>
 
-      <GrantDetail g={detail} profile={profile} scoring={scoring} store={store} onClose={() => setDetailId(null)}
+      <GrantDetail g={detail} profile={profile} scoring={scoring} store={store} onClose={() => setDetailId(null)} otherRounds={detail ? otherRounds.get(detail.id) : undefined}
         onWrite={(g) => { setDetailId(null); setWriting({ grant: g, draft: (applicationsQ.data ?? []).find((d) => d.grantId === g.id) }); }}
         onDeleteTeamGrant={signedIn ? async (g) => { try { await deleteTeamGrant(g.id); store.removeGrant(g.id); qc.invalidateQueries({ queryKey: ["team", "grants"] }); toast.success("Deleted for the team"); } catch (e) { toast.error(e instanceof Error ? e.message : "Could not delete"); } } : undefined} />
       <ApplicationHelper grant={writing?.grant ?? null} initial={writing?.draft} signedIn={signedIn} materials={materials} onClose={() => setWriting(null)} />

@@ -187,3 +187,26 @@ describe("donor list import", () => {
     expect(parseDonorList(text)).toEqual(["Avery Dennison Foundation", "Robert Bosch Stiftung", "European Commission – Erasmus+"]);
   });
 });
+
+import { isArticle, grantsGov } from "@/lib/eligibility";
+import { groupRounds } from "@/lib/rounds";
+describe("duplicates and calls Kiron can't apply to", () => {
+  it("treats fundsforNGOs articles as not calls", () => {
+    for (const t of ["10 Questions to Ask Past Grantees Before You Apply to the Same Fund", "The WASH Grant Budget Cheat Sheet for Spare Parts, Repairs, and Local Technicians", "Can a South African Community Group Apply for a Grant Through a Registered Nonprofit?", "7 Philippine Foundations That Fund NGOs Outside Metro Manila", "Meet the Disability Rights Advocate Seeking Seed Funding to Map Inaccessible Places", "MSCA Staff Exchanges Call Opening Online Event in Germany"]) expect(isArticle(t)).toBe(true);
+    for (const t of ["Call for Applications: Young Leaders Programme", "Apply Now: Digital Inclusion Fund", "FARM360TECH Open Call for Financial Support to Third Parties", "Applications open for Kim Wall Memorial Fund 2026-27"]) expect(isArticle(t)).toBe(false);
+  });
+  it("hides U.S.-citizen-only calls and U.S. research grants", () => {
+    expect(assessEligibility({ ...g, source: "official", id: "fn-1", name: "Community Fund", description: "Applicants must be U.S. citizens or permanent residents." }).level).toBe("ineligible");
+    expect(grantsGov({ ...g, id: "gov-1", funder: "National Institutes of Health", eligibility: "Non-domestic (non-U.S.) Entities (Foreign Institutions) are eligible to apply." }).level).toBe("ineligible");
+    expect(grantsGov({ ...g, id: "gov-2", funder: "U.S. Department of State", eligibility: "Applications from NASA provides funding only to U.S. institutions." }).level).toBe("ineligible");
+    expect(grantsGov({ ...g, id: "gov-3", funder: "U.S. Department of State", eligibility: "Nonprofit organizations, foreign organizations and public international organizations are eligible." }).level).toBe("check");
+  });
+  it("shows rounds of the same call as one card", () => {
+    const a = { ...g, id: "eu-A", name: "Specialised education programmes", funder: "European Commission", deadline: "2027-07-07", status: "Open" as const };
+    const b = { ...a, id: "eu-B", deadline: "2027-01-03" };
+    const c = { ...a, id: "eu-C", name: "Other call" };
+    const { shown, others } = groupRounds([a, c, b]);
+    expect(shown.map((x) => x.id)).toEqual(["eu-B", "eu-C"]);
+    expect(others.get("eu-B")!.map((x) => x.id)).toEqual(["eu-A"]);
+  });
+});
